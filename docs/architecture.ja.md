@@ -2,13 +2,13 @@
 
 [English](architecture.md) | 日本語
 
-Gakumas Stateは、DMM版『学園アイドルマスター』から、表示中の画面、プロデュースの進行状況、動画や音楽の再生状況を取得する。取得した情報はC#のライブラリから利用でき、付属のTUIでも確認できる。Gakumas RPC DMMもこのライブラリを使っている。
+Gakumas StateはDMM版『学園アイドルマスター』の画面、プロデュースの進行状況、動画や音楽の再生状況を取得するC#のライブラリである。付属のCLI・TUIとGakumas RPC DMMがこのライブラリを使う。
 
-この文書では、ゲームの状態を取得し、利用するアプリへ渡すまでの仕組みを説明する。ビルドと配布の手順は [ビルドとリリース](maintenance.ja.md) を参照。
+ビルドと配布の手順は [ビルドとリリース](maintenance.ja.md) を参照。
 
 ## 全体構成
 
-ゲームの状態を読み取るDLLをProbeと呼ぶ。Probeはゲームプロセス内で動作し、取得した情報をJSONファイルへ書き出す。ゲーム外のアプリは、`GameStateReader` を使ってこのファイルを読み込む。
+ゲームの状態を読み取るDLLをProbeと呼ぶ。Probeはゲームプロセス内で動作し、取得した情報をJSONファイルへ書き出す。ゲーム外のアプリは `GameStateReader` を使ってこのファイルを読み込む。
 
 ```mermaid
 flowchart LR
@@ -31,13 +31,13 @@ flowchart LR
 | [`GakumasStateSetup`](../src/GakumasStateSetup/) | Stateのセットアップ画面を表示し、`GakumasInstallation` の処理を呼び出す |
 | [`GakumasStateLocalization`](../src/GakumasStateLocalization/) | セットアップとTUIの表示文や言語設定を管理する |
 
-RPCは `GakumasGameState` を使ってJSONを読み込む。RPCの配布物にもProbeとローダーを含むので、RPCを使うためにStateのCLIやTUIを起動する必要はない。
+RPCにもProbeとローダーを同梱する。StateのCLI・TUIを起動する必要はない。
 
 ## ゲーム起動時にProbeを読み込む
 
-セットアップ時に、ゲームフォルダへ `winhttp.dll` と `doorstop_config.ini` を配置する。設定ファイルには、ProbeのDLLと、ゲームプロセス内で使うCoreCLRのパスを書き込む。ゲームが起動すると、Unity Doorstopがこの設定に従ってProbeを読み込み、`Doorstop.Entrypoint.Start()` を呼び出す。
+セットアップ時にゲームフォルダへ `winhttp.dll` と `doorstop_config.ini` を配置する。設定ファイルにはProbeのDLLと、ゲームプロセス内で使うCoreCLRのパスを書き込む。ゲームが起動すると、Unity Doorstopがこの設定に従ってProbeを読み込み、`Doorstop.Entrypoint.Start()` を呼び出す。
 
-Probeのビルド対象は `net10.0`・x64で、同梱したMicrosoft公式の.NET 10ランタイム上で動作する。ゲーム外で動く読み取りライブラリとCLIも.NET 10を使う。Probeと外部アプリはJSONファイルを介してデータをやり取りする。
+Probeのビルド対象は `net10.0`・x64で、同梱したMicrosoft公式の.NET 10ランタイム上で動作する。ゲーム外の読み取りライブラリとCLIも.NET 10を使う。
 
 [`Entrypoint.cs`](../src/GakumasIl2CppProbe/Entrypoint.cs) では、次の順で初期化する。
 
@@ -48,7 +48,7 @@ Probeのビルド対象は `net10.0`・x64で、同梱したMicrosoft公式の.N
 
 ゲーム内の型・フィールド・メソッドを名前で探すため、ゲームの更新で名前や構造が変わると、一部の情報を取得できなくなることがある。値の読み取りには `il2cpp_field_get_value_object`、getterの呼び出しには `il2cpp_runtime_invoke` などを使う。バックグラウンドで読み取る際は、必要に応じてスレッドをIL2CPPのドメインにアタッチし、読み取り後にデタッチする。
 
-`Start()` は一度だけ実行される。初期化時にモジュールやドメインを確認できなかった場合は、その結果をJSONへ書き出して終了する。`Start()` 内で初期化をやり直す処理はない。
+初期化時にモジュールやドメインを確認できなかった場合は、その結果をJSONへ書き出して終了する。`Start()` 内で初期化をやり直す処理はない。
 
 ## 取得する情報と取得方法
 
@@ -56,9 +56,9 @@ Probeのビルド対象は `net10.0`・x64で、同梱したMicrosoft公式の.N
 
 [`SceneReader.cs`](../src/GakumasIl2CppProbe/SceneReader.cs) では、`AndroidBackKey` が保持するScenePresenterから現在のシーンを調べる。取得できなければ、撮影シーンのインスタンスも確認する。
 
-通常の画面では、[`OutGameScreenReader.cs`](../src/GakumasIl2CppProbe/OutGameScreenReader.cs) がシーンの `_children` をたどり、前面にある画面のPresenterと、その親にあたる画面を調べる。探索は深さ12まで、ナビゲーションスタックは128要素までに制限している。
+通常の画面では、[`OutGameScreenReader.cs`](../src/GakumasIl2CppProbe/OutGameScreenReader.cs) がシーンの `_children` をたどり、前面にある画面のPresenterと、その親にあたる画面を調べる。探索の深さは12まで、ナビゲーションスタックは128要素までに制限している。
 
-画面を識別するには、どこから開いたかも必要になる。たとえば同じカード詳細画面でも、プロデュース準備から開く場合と育成画面から開く場合では用途が異なる。そのため、現在の画面と、そこに至る遷移経路の両方を記録する。
+同じカード詳細画面でも、プロデュース準備から開く場合と育成画面から開く場合では用途が異なる。そのため、現在の画面と、そこに至る遷移経路の両方を記録する。
 
 | データ | 表すもの |
 | --- | --- |
@@ -91,29 +91,29 @@ Probeのビルド対象は `net10.0`・x64で、同梱したMicrosoft公式の.N
 
 キャラクター名や曲名は、[`MasterReader.cs`](../src/GakumasIl2CppProbe/MasterReader.cs) がゲーム内のマスターデータから取得する。画面上の表示から取得した曲名は、別のフィールドに保存する。`MasterTitle` はマスターデータの曲名、`DisplayedTitle` は画面に表示されている曲名を表す。
 
-イベントコミュのイベント名は、再生元のコミュ一覧のモデルから取得する。通常の一覧とユニットイベントの一覧ではモデルが異なるため、それぞれのコミュグループを読む。再生中のコミュIDがそのグループに含まれることを確認し、確認できなければ親イベントページの名前で補わない。
+イベントコミュのイベント名は再生元のコミュ一覧のモデルから取得する。通常の一覧とユニットイベントの一覧ではモデルが異なるため、それぞれのコミュグループを読む。再生中のコミュIDがそのグループに含まれることを確認し、確認できなければ親イベントページの名前で補わない。
 
-取得できなかった項目には `null` が入ることがある。利用するアプリでは、値が不明な状態を `false` や0と区別する。たとえば再生位置の `null` は未取得を表し、0秒とは意味が異なる。
+取得できなかった項目には `null` が入ることがある。たとえば再生位置の `null` は未取得を表し、0秒とは意味が異なる。利用するアプリでも、不明な値を `false` や0と区別する。
 
 ## JSONの書き出しと更新間隔
 
-[`StateReader.cs`](../src/GakumasIl2CppProbe/StateReader.cs) は、タスクを開始してから4秒待った後、通常は1秒ごとに状態を取得する。取得した情報は、[`Entrypoint.cs`](../src/GakumasIl2CppProbe/Entrypoint.cs) の `Publish()` が次の条件で書き出す。
+[`StateReader.cs`](../src/GakumasIl2CppProbe/StateReader.cs) は、タスクを開始してから4秒待った後、通常は1秒ごとに状態を取得する。[`Entrypoint.cs`](../src/GakumasIl2CppProbe/Entrypoint.cs) の `Publish()` が、取得した情報を次のように書き出す。
 
 - 内容が変わった場合は、新しいJSONを書き出す。
 - 内容が同じ場合も、前回の書き出しから5秒以上経過したら更新する。
 - `probe-result.json.tmp` を書き終えてから `probe-result.json` に置き換える。
 
-同じ内容でも定期的に書き直すことで、画面に変化がないときも、ファイルの更新日時からProbeが動いているかを確認できる。JSONファイルには常に最新の状態を1件だけ保存する。
+画面に変化がないときも定期的に書き直すため、ファイルの更新日時からProbeが動いているかを確認できる。JSONファイルには常に最新の状態を1件だけ保存する。
 
-JSONファイルは、環境変数 `DOORSTOP_INVOKE_DLL_PATH` に指定されたProbeのDLLと同じフォルダへ保存する。`GameStateReader` は `doorstop_config.ini` の `target_assembly` からDLLのパスを読み、そのフォルダのJSONファイルを開く。
+JSONファイルは環境変数 `DOORSTOP_INVOKE_DLL_PATH` に指定されたProbeのDLLと同じフォルダへ保存する。`GameStateReader` は `doorstop_config.ini` の `target_assembly` からDLLのパスを読み、そのフォルダのJSONファイルを開く。
 
-Probeが出力するJSONには、`probe`、`sceneProbe`、`scenePresenter`、`screen`、`progress`、`live`、`loading` などが含まれる。`GameStateReader` はこれを読み込み、公開APIの戻り値である `GameStateReadResult` に変換するため、両者のデータ構造は異なる。CLIが読み取り結果をJSONで出力する際は、列挙値をcamelCaseの文字列に変換する。
+`GameStateReader` はProbeのJSONを公開APIの戻り値 `GameStateReadResult` に変換する。元のJSONと公開モデルはデータ構造が異なる。CLIが読み取り結果をJSONで出力する際は、列挙値をcamelCaseの文字列に変換する。
 
 ## 状態の読み取りと更新の監視
 
 [`GameProcess.cs`](../src/GakumasGameState/GameProcess.cs) は、起動中の `gakumas` プロセスから、指定したゲームフォルダの実行ファイルとパスが一致するものを探す。一致したプロセスの起動時刻とJSONファイルの更新日時をもとに、[`GameStateReader.cs`](../src/GakumasGameState/GameStateReader.cs) が読み取り結果を判定する。
 
-実行ファイルのパスは、[`ProcessExecutable.cs`](../src/Shared/ProcessExecutable.cs) の `QueryFullProcessImageName` で取得する。この処理はセットアップの終了判定でも共用し、`Process.MainModule` を取得できないゲームも確認できるようにしている。
+実行ファイルのパスは [`ProcessExecutable.cs`](../src/Shared/ProcessExecutable.cs) の `QueryFullProcessImageName` で取得する。この処理は、セットアップで終了が必要なアプリを調べる際にも使う。`Process.MainModule` を取得できないゲームも確認できるようにしている。
 
 | `GameStateReadStatus` | 意味 |
 | --- | --- |
@@ -128,9 +128,9 @@ Probeが出力するJSONには、`probe`、`sceneProbe`、`scenePresenter`、`sc
 
 JSONファイルがない場合や、前回のゲーム起動時のファイルが残っている場合は、起動から15秒以内なら `Starting`、それ以降なら `ProbeUnavailable` を返す。前回のファイルかどうかは、更新日時が今回のゲーム起動時刻より前かどうかで判定する。
 
-`Read()` は、呼び出した時点の状態を1回読み取る。`WatchAsync()` は `FileSystemWatcher` でファイルの作成・変更・名前変更を検知するたびに読み直す。通知が来ない場合も1秒ごとに読み直すので、ゲームの終了やProbeの更新停止を検出できる。通知を受けるChannelの容量は1件とし、短時間に複数の通知が来ても、再読込の要求をため込まない。
+`Read()` は、呼び出した時点の状態を1回読み取る。`WatchAsync()` は `FileSystemWatcher` でファイルの作成・変更・名前変更を検知するたびに読み直す。通知が来ない場合も1秒ごとに読み直すので、ゲームの終了やProbeの更新停止を検出できる。
 
-`WatchAsync()` は、前回と同じ内容を返すこともある。表示や送信の更新を省くかどうかは、利用するアプリで判断する。
+`WatchAsync()` は前回と同じ内容を返すこともある。表示や送信の更新を省くかどうかは、利用するアプリで判断する。
 
 ## 公開モデルとCLI・TUI
 
@@ -161,7 +161,7 @@ CLIの処理は [`Program.cs`](../src/GakumasState/Program.cs) にある。`Gaku
 
 ## StateとRPCで共有するファイル
 
-ファイルの配置と更新は [`Installation.cs`](../src/GakumasInstallation/Installation.cs)、配布パッケージの検証は [`ReleasePackage.cs`](../src/GakumasInstallation/ReleasePackage.cs) で行う。インストール後のゲームフォルダは、次の構成になる。
+ファイルの配置と更新は [`Installation.cs`](../src/GakumasInstallation/Installation.cs)、配布パッケージの検証は [`ReleasePackage.cs`](../src/GakumasInstallation/ReleasePackage.cs) で行う。インストール後のゲームフォルダは次の構成になる。
 
 ```text
 <ゲームのインストール先>/
@@ -181,19 +181,13 @@ CLIの処理は [`Program.cs`](../src/GakumasState/Program.cs) にある。`Gaku
 
 `runtime` には両製品で共用するProbeとローダーを置き、`products` にはStateとRPCの実行ファイルを分けて置く。`installation.json` には、使用中の共有ファイル、インストール済みの製品、完了していないインストールや削除の情報を記録する。
 
-製品のライセンス資料は `cli/` または `bridge/`、共有部分の資料は `loader/` に置く。Doorstopの対応ソースも共有部分に含め、ライセンス資料を含む全ファイルをマニフェストのSHA-256で検証する。配布ZIPの直下に置くライセンス資料は、製品側に保存する同じ資料と照合する。
+製品のライセンス資料は `cli/` または `bridge/`、共有部分の資料とDoorstopのソースコードは `loader/` に置く。ライセンス資料を含む全ファイルをマニフェストのSHA-256で検証する。ZIPの直下に置くライセンス資料は、製品側に保存する同じ資料と照合する。
 
-インストールは次の順で進む。
-
-1. 配布パッケージのファイル一覧とSHA-256を検証し、同じゲームへのインストール処理が重ならないようロックを取得する。
-2. ゲームと関連アプリが終了していることを確認し、使用する共有ファイルを決める。
-3. これからインストールする内容を `Pending` に記録し、製品のファイルと必要な共有ファイルをコピーする。
-4. Doorstopの設定を切り替え、製品固有の登録処理を行う。
-5. インストールの完了を記録し、不要になった古いファイルを削除する。
+インストール時はパッケージを検証し、同じゲームへの操作が重ならないようロックを取得する。ゲームと関連アプリの終了を確認してからファイルをコピーし、Doorstopの設定を切り替える。完了後は不要になった古いファイルを削除する。
 
 終了が必要なアプリが起動していれば、そのアプリ名をすべて表示する。同名でも別のインストール先のアプリは対象に含めず、実行ファイルの場所を確認できない場合は、確認できなかったアプリ名を表示して操作を中止する。
 
-途中で失敗した場合も記録は残るため、同じパッケージを使って再開できる。失敗時にインストール前の状態へ一括で戻す処理はない。パスの検証と、一時ファイルを使った書き込みは [`InstallFiles.cs`](../src/GakumasInstallation/InstallFiles.cs) で行う。
+途中で失敗した場合も `Pending` の記録が残るため、同じパッケージを使って再開できる。インストール前の状態へ一括で戻す処理はない。パスの検証と、一時ファイルを使った書き込みは [`InstallFiles.cs`](../src/GakumasInstallation/InstallFiles.cs) で行う。
 
 ### 使用する読み取りDLLの選択
 
@@ -207,10 +201,10 @@ CLIの処理は [`Program.cs`](../src/GakumasState/Program.cs) にある。`Gaku
 インストール済みの共有ファイルとパッケージを比較し、次の条件で使用するものを決める。
 
 - `ReaderContract` が同じで、パッケージ内の共有ファイルのほうが古い場合は、インストール済みのものを検証して使う。
-- `RuntimeVersion` が同じでも `RuntimeId` が異なる場合は、もう一方の製品もインストールされていれば、競合として処理を中止する。
+- `RuntimeVersion` が同じでも `RuntimeId` が異なり、もう一方の製品もインストールされている場合は、競合として処理を中止する。
 - `ReaderContract` が異なる場合は、もう一方の製品がインストールされておらず、パッケージ内の共有ファイルのほうが新しいときだけ切り替える。
 
-アンインストールでは、対象製品のフォルダを削除する。StateかRPCのどちらかがインストールされたままなら、共有ファイルは残す。両方がアンインストールされた時点で、`winhttp.dll`、`doorstop_config.ini`、`GakumasState` フォルダも削除する。
+アンインストールでは対象製品のフォルダを削除する。StateかRPCのどちらかがインストールされたままなら、共有ファイルは残す。両方がアンインストールされた時点で、`winhttp.dll`、`doorstop_config.ini`、`GakumasState` フォルダも削除する。
 
 ## 画面遷移の調査機能
 
@@ -221,13 +215,11 @@ Probeのフォルダに次のファイルを置くと、画面遷移の記録や
 | `trace-screen-transitions` | 125ミリ秒ごとに画面やローディングの状態を確認し、変化があれば `screen-transitions.jsonl` に記録する |
 | `refresh-on-transition` | `dobby.dll` がある場合に対象メソッドをフックし、ローディング終了などをきっかけに状態の再取得を要求する |
 
-Probeは初期化時に、これらのファイルがあるかを確認する。`trace-screen-transitions` と `dobby.dll` が両方あれば、対象メソッドが呼ばれた際のコールバックも記録する。フックしたメソッドでは、元の処理を実行してから、記録や再取得の要求を行う。実装は [`ScreenTransitionTrace.cs`](../src/GakumasIl2CppProbe/ScreenTransitionTrace.cs) と [`TransitionCallbackTrace.cs`](../src/GakumasIl2CppProbe/TransitionCallbackTrace.cs) にある。
+Probeは初期化時にこれらのファイルを確認する。`trace-screen-transitions` と `dobby.dll` が両方あれば、対象メソッドが呼ばれた際のコールバックも記録する。フックしたメソッドでは元の処理を実行してから記録や再取得を要求する。実装は [`ScreenTransitionTrace.cs`](../src/GakumasIl2CppProbe/ScreenTransitionTrace.cs) と [`TransitionCallbackTrace.cs`](../src/GakumasIl2CppProbe/TransitionCallbackTrace.cs) にある。
 
 通常の配布ビルドにはDobbyを含めず、RPCのビルドで `-IncludeTransitionDiagnostics` を指定した場合に追加する。これらの機能を有効にしても、通常の1秒ごとの取得処理は続ける。
 
 ## 機能を追加・修正するとき
-
-取得する画面や項目を追加するときは、次の順で実装と確認を進める。
 
 1. ゲーム内の型名・フィールド・getterを確認し、Probeの該当する `*Reader.cs` で取得してJSONへ書き出す。
 2. `GakumasGameState` のモデルへ項目を追加し、`GameStateReader` で受け取る。

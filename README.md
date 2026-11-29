@@ -12,9 +12,10 @@ A C# library for reading the current screen and gameplay state of Gakumas DMM.
 
 ## Installation
 
-Close the game, extract the ZIP from Releases, and run `GakumasStateSetup.exe`. Once installed, launch the game and select "Open TUI" in the setup to view your gameplay state.
+Close the game, download and extract the ZIP from [Releases](https://github.com/sino87/Gakumas-State/releases), and run `GakumasStateSetup.exe`.
+After installation, launch the game and select "Open TUI" in the setup to view your gameplay state.
 
-Use `GakumasStateSetup.exe` to update, repair, or uninstall.
+You can also use `GakumasStateSetup.exe` to update, repair, or uninstall.
 
 ## Using the C# library
 
@@ -28,7 +29,9 @@ var result = reader.Read();
 Console.WriteLine(result.State?.Screen?.Title);
 ```
 
-Run `GakumasState.exe --help` for CLI usage. See [Architecture](docs/architecture.md) and [Building and releasing](docs/maintenance.md) for technical details.
+Run `GakumasState.exe --help` for CLI usage.
+
+See [Architecture](docs/architecture.md) for how it works and [Building and releasing](docs/maintenance.md) for build instructions.
 
 ## License
 

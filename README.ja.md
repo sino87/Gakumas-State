@@ -12,13 +12,14 @@ DMM版『学園アイドルマスター』の画面やプレイ状況を取得�
 
 ## インストール
 
-ゲームを終了し、ReleasesのZIPを展開して `GakumasStateSetup.exe` を実行します。インストール後は、ゲームを起動して「TUIを開く」からプレイ状況を確認できます。
+ゲームを終了し、[Releases](https://github.com/sino87/Gakumas-State/releases)からダウンロードしたZIPを展開して `GakumasStateSetup.exe` を実行します。
+インストール後は、ゲームを起動し、セットアップの「TUIを開く」を選ぶとプレイ状況を確認できます。
 
-アップデート・修復・アンインストールも `GakumasStateSetup.exe` から行います。
+アップデート・修復・アンインストールも `GakumasStateSetup.exe` から行えます。
 
 ## C#で使う
 
-[`src/GakumasGameState`](src/GakumasGameState) を参照します。
+[`src/GakumasGameState`](src/GakumasGameState) をプロジェクトの参照に追加します。
 
 ```csharp
 using GakumasGameState;
@@ -28,7 +29,9 @@ var result = reader.Read();
 Console.WriteLine(result.State?.Screen?.Title);
 ```
 
-CLIの操作は `GakumasState.exe --help`、内部の仕組みは [技術解説](docs/architecture.ja.md)、ビルド手順は [ビルドとリリース](docs/maintenance.ja.md) を参照してください。
+CLIの使い方は `GakumasState.exe --help` で確認できます。
+
+内部の仕組みは [技術解説](docs/architecture.ja.md)、ビルド手順は [ビルドとリリース](docs/maintenance.ja.md) を参照してください。
 
 ## ライセンス
 
