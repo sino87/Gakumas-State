@@ -1,38 +1,37 @@
-# ビルドとリリース
+# Building and releasing
 
-## ビルド
+English | [日本語](maintenance.ja.md)
 
-PowerShell 7.6以降、`global.json` で指定した.NET 10 SDK、Visual Studio C++ Build Tools (x64とWindows SDK)を使います。ゲーム外のアプリには.NET 10ランタイムの別途導入が必要です。
+## Building
+
+Use PowerShell 7.6 or later, the .NET 10 SDK specified in `global.json`, and Visual Studio C++ Build Tools with x64 tools and the Windows SDK. Applications outside the game require a separately installed .NET 10 runtime.
 
 ```powershell
 .\scripts\Build-GakumasState.ps1 -Version v0.1.0
 ```
 
-`dist/Gakumas-State-v<version>.zip` を生成します。
+This produces `dist/Gakumas-State-v<version>.zip`.
 
-Doorstop、ゲーム内で使う.NETランタイム、Doorstopの対応ソースは、[`build/runtime.json`](../build/runtime.json) に記録した公式配布物を取得し、SHA-256を検証します。取得済みのZIPを使う場合は、`doorstop.zip`・`dotnet.zip`・`doorstop-source.zip` を同じフォルダーに置き、`-DependencyDirectory '<フォルダー>'` を指定します。
+Doorstop, the .NET runtime used inside the game, and the corresponding Doorstop source are downloaded from the official distributions recorded in [`build/runtime.json`](../build/runtime.json) and verified with SHA-256. To use ZIPs already downloaded, place `doorstop.zip`, `dotnet.zip`, and `doorstop-source.zip` in one directory and pass `-DependencyDirectory '<directory>'`.
 
-ビルドではゲームを起動せず、同梱CoreCLRの初期化、マネージドDLLの呼び出し、JSONとファイル入出力を検証します。ZIP展開後のファイルは `GakumasStateSetup.exe --verify-package` でも検証できます。
+The build verifies bundled CoreCLR initialization, managed DLL calls, JSON, and file I/O without starting the game. After extracting the ZIP, you can also verify the files with `GakumasStateSetup.exe --verify-package`.
 
-## リリース
+## Releasing
 
-Actionsの「Build release draft」でバージョン番号を入力します。生成されたドラフトと添付ZIPを確認してから公開してください。
+Run the "Build release draft" workflow in Actions and enter the version. Check the generated draft and attached ZIP before publishing.
 
-RPCと同時に配布する場合は、両方を同じStateコミットからビルドします。
+When distributing RPC alongside State, build both from the same State commit.
 
-## 読み取りDLLの更新
+## Updating the reader DLL
 
-- DLLを変更して配布するときは、`GakumasIl2CppProbe` のアセンブリバージョンを更新します。同じバージョンで内容が異なると、StateとRPCを併用できません。
-- 返すデータの互換性を壊す変更では、`ReleasePackage.SupportedReaderContract` も更新し、両製品で値を揃えてビルドします。
+- When changing and distributing the DLL, update the `GakumasIl2CppProbe` assembly version. Different contents with the same version prevent State and RPC from being used together.
+- For changes that break reader-data compatibility, also update `ReleasePackage.SupportedReaderContract` and build both products with the same value.
 
-## 同梱ランタイムとライセンスの更新
+## Updating bundled runtimes and licenses
 
-`build/runtime.json` の版・取得URL・ハッシュを更新し、Doorstopのバイナリと対応ソースのコミットを揃えます。CoreCLRと標準ライブラリは、同じ版のMicrosoft公式ランタイムZIPからまとめて取得します。変更後は両製品をビルドし、マニフェストの `runtimeId` が一致することを確認してください。
+Update the versions, download URLs, and hashes in `build/runtime.json`, keeping the Doorstop binary and corresponding source commit aligned. Obtain CoreCLR and the standard libraries together from the same version of Microsoft's official runtime ZIP. After changes, build both products and confirm that their manifest `runtimeId` values match.
 
-第三者ライブラリの資料は [`licenses/`](../licenses/) にあります。`packages.json` には依存パッケージの版、対応ソース、ライセンス資料とそのハッシュを記録します。公開時の依存一覧と照合し、未登録の依存や資料の欠落・改変があればビルドを中止します。単一EXEに含める依存も、バンドル前に記録した一覧で確認します。
+Third-party library materials are in [`licenses/`](../licenses/). `packages.json` records dependency versions, corresponding source, license materials, and their hashes. The build compares these with the dependencies being published and stops if a dependency is unregistered or materials are missing or modified. Dependencies included in a single EXE are checked against an inventory recorded before bundling.
 
-ZIPには製品の `LICENSE`、`THIRD-PARTY-NOTICES.txt`、`licenses/` を同梱します。インストール後も製品フォルダーと共有の `loader/` に資料が残ります。DoorstopはLGPL 2.1で、ライセンス本文と対応ソースを含みます。利用者は互換性のある `winhttp.dll` に置き換えられますが、セットアップで修復すると配布版へ戻ります。
+The ZIP includes the product's `LICENSE`, `THIRD-PARTY-NOTICES.txt`, and `licenses/`. After installation, these materials remain in the product directory and shared `loader/` directory. Doorstop is licensed under LGPL 2.1, and its license text and corresponding source are included. Users can replace `winhttp.dll` with a compatible version; running setup's repair operation restores the distributed version.
 
-## 翻訳
-
-セットアップとTUIの文言は [`locales/app/`](../locales/app/) にあります。キーと `{version}` などの引数を変えず、値だけ翻訳してください。ゲームから取得した文字列は翻訳しません。
