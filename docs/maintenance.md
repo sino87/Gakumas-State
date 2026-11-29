@@ -33,5 +33,7 @@ Update the versions, download URLs, and hashes in `build/runtime.json`, keeping 
 
 Third-party library materials are in [`licenses/`](../licenses/). `packages.json` records dependency versions, corresponding source, license materials, and their hashes. The build compares these with the dependencies being published and stops if a dependency is unregistered or materials are missing or modified. Dependencies included in a single EXE are checked against an inventory recorded before bundling.
 
+Both repositories disable Git text conversion for `licenses/*.txt` in `.gitattributes` to preserve the exact bytes used for hash verification.
+
 The ZIP includes the product's `LICENSE`, `THIRD-PARTY-NOTICES.txt`, and `licenses/`. After installation, these materials remain in the product directory and shared `loader/` directory. Doorstop is licensed under LGPL 2.1, and its license text and corresponding source are included. Users can replace `winhttp.dll` with a compatible version; running setup's repair operation restores the distributed version.
 
