@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Product>Gakumas State</Product>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\GakumasInstallation\GakumasInstallation.csproj" />
+    <ProjectReference Include="..\GakumasStateLocalization\GakumasStateLocalization.csproj" />
+  </ItemGroup>
+</Project>

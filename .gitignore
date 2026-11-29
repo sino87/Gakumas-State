@@ -1,0 +1,9 @@
+**/bin/
+**/obj/
+/.vs/
+/dist/
+/tests/
+*.log
+*.user
+doorstop_config.ini
+probe-result.json

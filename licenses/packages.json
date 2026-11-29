@@ -1,0 +1,26 @@
+[
+  {
+    "id": "Spectre.Console",
+    "version": "0.57.2",
+    "license": "MIT",
+    "source": "https://github.com/spectreconsole/spectre.console/tree/bbbb5729dde27b58deee44f447a788eea46ee451",
+    "files": [
+      "Spectre.Console.txt"
+    ],
+    "hashes": {
+      "Spectre.Console.txt": "3B7331FB6DEAE7EDD8E09F16173B9C61DE0358C86CCCD69DE894ED3643D0CA91"
+    }
+  },
+  {
+    "id": "Spectre.Console.Ansi",
+    "version": "0.57.2",
+    "license": "MIT",
+    "source": "https://github.com/spectreconsole/spectre.console/tree/bbbb5729dde27b58deee44f447a788eea46ee451",
+    "files": [
+      "Spectre.Console.txt"
+    ],
+    "hashes": {
+      "Spectre.Console.txt": "3B7331FB6DEAE7EDD8E09F16173B9C61DE0358C86CCCD69DE894ED3643D0CA91"
+    }
+  }
+]

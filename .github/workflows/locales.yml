@@ -1,0 +1,17 @@
+name: Validate translations
+on:
+  push:
+    paths: ['locales/**', 'src/**', 'scripts/Test-Locales.ps1', '.github/workflows/locales.yml']
+  pull_request:
+    paths: ['locales/**', 'src/**', 'scripts/Test-Locales.ps1', '.github/workflows/locales.yml']
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - shell: pwsh
+        run: ./scripts/Test-Locales.ps1

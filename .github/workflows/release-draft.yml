@@ -1,0 +1,91 @@
+name: Build release draft
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version (e.g. v0.1.0)"
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: release-draft-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-2025
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.package.outputs.tag }}
+      filename: ${{ steps.package.outputs.filename }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - name: Build and verify ZIP
+        id: package
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RELEASE_VERSION -cnotmatch '\Av(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\z') {
+            throw 'Specify a version such as v0.1.0.'
+          }
+          $package = & ./scripts/Build-GakumasState.ps1 -Version $env:RELEASE_VERSION -StateCommit (git rev-parse HEAD)
+          $unpacked = Join-Path $env:RUNNER_TEMP 'gakumas-state-check'
+          [IO.Compression.ZipFile]::ExtractToDirectory($package.FullName, $unpacked)
+          $items = @(Get-ChildItem -LiteralPath $unpacked -Force)
+          if ($items.Count -ne 1 -or !$items[0].PSIsContainer -or $items[0].Name -cne $package.BaseName) {
+            throw 'The ZIP must contain one enclosing directory.'
+          }
+          & (Join-Path $items[0].FullName 'GakumasStateSetup.exe') --verify-package
+          if ($LASTEXITCODE -ne 0) { throw 'Package verification failed after extraction.' }
+          "tag=$env:RELEASE_VERSION" >> $env:GITHUB_OUTPUT
+          "filename=$($package.Name)" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v7
+        with:
+          name: state-zip
+          path: dist/${{ steps.package.outputs.filename }}
+          if-no-files-found: error
+          compression-level: 0
+
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: state-zip
+          path: dist
+      - name: Create release draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+          ZIP_NAME: ${{ needs.build.outputs.filename }}
+        run: |
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            | jq -rs --arg tag "$RELEASE_TAG" '.[][] | select(.tag_name == $tag) | .html_url')
+          if [[ -n "$existing" ]]; then
+            echo "A release already exists: $existing"
+            exit 1
+          fi
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$RELEASE_TAG" \
+            | jq -r --arg ref "refs/tags/$RELEASE_TAG" '.[] | select(.ref == $ref) | .ref')
+          if [[ -n "$tags" ]]; then
+            echo "Tag $RELEASE_TAG already exists."
+            exit 1
+          fi
+          url=$(gh release create "$RELEASE_TAG" "dist/$ZIP_NAME" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --draft --title "$RELEASE_TAG" --generate-notes)
+          printf '[Open release draft](%s)\n' "$url" >> "$GITHUB_STEP_SUMMARY"

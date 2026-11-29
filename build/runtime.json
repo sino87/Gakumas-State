@@ -1,0 +1,23 @@
+{
+  "dotnet": {
+    "version": "10.0.15",
+    "url": "https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.15/dotnet-runtime-10.0.15-win-x64.zip",
+    "sha256": "C9F219AD2EC570478F4B1950AE56F88A48E76CABBA75E7F54764A1D8A9009E87"
+  },
+  "doorstop": {
+    "version": "4.6.0",
+    "commit": "1c3ece1f1e6c20f4aa74d5402baabf8a0098d282",
+    "url": "https://github.com/NeighTools/UnityDoorstop/releases/download/v4.6.0/doorstop_win_release_4.6.0.zip",
+    "sha256": "D423E73E4A92CB168565AC53031F04082DAA17133057E53C24343D580C260B25"
+  },
+  "doorstopSource": {
+    "url": "https://codeload.github.com/NeighTools/UnityDoorstop/zip/1c3ece1f1e6c20f4aa74d5402baabf8a0098d282",
+    "sha256": "50BA7C659284F3AEA765AC98B6283C6CD8B242A1886BA53F84A109FE108AA052"
+  },
+  "dobby": {
+    "version": "1.0.5",
+    "licenseSha256": "C71D239DF91726FC519C6EB72D318EC65820627232B2F796219E87DCF35D0AB4",
+    "url": "https://github.com/BepInEx/Dobby/releases/download/v1.0.5/dobby-win.zip",
+    "sha256": "980E67FB8E945E2FE39DAC759A54FE3BE46E74C38F9B8181FDA83E10E1D5839E"
+  }
+}

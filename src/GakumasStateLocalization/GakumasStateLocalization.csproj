@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\GakumasInstallation\GakumasInstallation.csproj" />
+    <EmbeddedResource Include="..\..\locales\app\*.json" LogicalName="locales.%(Filename).json" />
+  </ItemGroup>
+</Project>
