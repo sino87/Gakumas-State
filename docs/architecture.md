@@ -2,230 +2,159 @@
 
 English | [日本語](architecture.ja.md)
 
-Gakumas State is a C# library that reads screens, produce progress, and video or music playback state from Gakumas DMM. The included CLI and TUI, as well as Gakumas RPC DMM, use this library.
+Gakumas State consists of a reader DLL inside the game and a C# library for applications outside it. The CLI, TUI, and Gakumas RPC DMM use this library.
 
-See [Building and releasing](maintenance.md) for build and distribution instructions.
+See the [README](../README.md) for installation and the [development and maintenance guide](maintenance.md) for building and diagnostics.
 
-## Overview
+## Data flow
 
-The DLL that reads game state is called the Probe. It runs inside the game process and writes the results to a JSON file. Applications outside the game use `GameStateReader` to read this file.
+The in-game reader DLL is called the **Probe**. It reads game objects and saves the latest state to `probe-result.json`. External applications read that file through `GameStateReader`.
 
 ```mermaid
-flowchart LR
-    subgraph Game[Game process]
-        Doorstop[Unity Doorstop] --> Probe[GakumasIl2CppProbe]
-        Objects[IL2CPP game objects] --> Probe
-    end
-    Probe --> Snapshot[probe-result.json]
-    Snapshot --> Reader[GakumasGameState]
-    Reader --> TUI[State CLI and TUI]
-    Reader --> RPC[Gakumas RPC DMM]
+flowchart TB
+    Game["Game objects"] --> Probe["In-game reader (Probe)"]
+    Probe --> JSON["probe-result.json"]
+    JSON --> Reader["C# library (GameStateReader)"]
+    Reader --> CLI["State CLI and TUI"]
+    Reader --> RPC["Gakumas RPC DMM"]
 ```
+
+Acquiring data inside the game is separate from classifying screens and converting the results. RPC decides what to display in Discord. It bundles the required reader files, so the State CLI and TUI do not need to run.
 
 | Project | Role |
 | --- | --- |
-| [`GakumasIl2CppProbe`](../src/GakumasIl2CppProbe/) | Calls IL2CPP APIs inside the game process and writes the state to JSON |
-| [`GakumasGameState`](../src/GakumasGameState/) | Library for external applications: detects the game process, reads JSON, classifies screens, and watches state changes |
-| [`GakumasState`](../src/GakumasState/) | CLI and TUI for displaying results and diagnostic information |
-| [`GakumasInstallation`](../src/GakumasInstallation/) | Installs, verifies, and removes files; shared by the State and RPC setups |
-| [`GakumasStateSetup`](../src/GakumasStateSetup/) | Displays the State setup UI and calls `GakumasInstallation` |
-| [`GakumasStateLocalization`](../src/GakumasStateLocalization/) | Manages setup and TUI text and language settings |
+| [GakumasIl2CppProbe](../src/GakumasIl2CppProbe/) | Reads game data and saves JSON |
+| [GakumasGameState](../src/GakumasGameState/) | Detects the game, reads JSON, classifies screens, and watches updates |
+| [GakumasState](../src/GakumasState/) | CLI and TUI for viewing results |
+| [GakumasInstallation](../src/GakumasInstallation/) | Installation code shared by State and RPC |
+| [GakumasStateSetup](../src/GakumasStateSetup/) | State setup application |
+| [GakumasStateLocalization](../src/GakumasStateLocalization/) | Setup and TUI translations and language settings |
 
-RPC also bundles the Probe and loader. The State CLI and TUI do not need to run for RPC to work.
+## Reading inside the game
 
-## Loading the Probe when the game starts
+**Unity Doorstop** loads the Probe when the game starts. It uses the DLL and .NET runtime paths in `doorstop_config.ini` in the game directory. The Probe runs on the bundled .NET 10 runtime; external applications use a separately installed .NET 10 runtime.
 
-Setup places `winhttp.dll` and `doorstop_config.ini` in the game directory. The configuration contains the paths to the Probe DLL and the CoreCLR used inside the game process. When the game starts, Unity Doorstop loads the Probe according to this configuration and calls `Doorstop.Entrypoint.Start()`.
+The Probe uses the game's IL2CPP APIs to find types, fields, and properties by name. Initialization is in [Entrypoint.cs](../src/GakumasIl2CppProbe/Entrypoint.cs); periodic reads are in [StateReader.cs](../src/GakumasIl2CppProbe/StateReader.cs).
 
-The Probe targets `net10.0` and x64 and runs on the bundled official Microsoft .NET 10 runtime. The external reader library and CLI also use .NET 10.
+Normal acquisition waits four seconds after initialization, then reads once per second. It writes JSON when data changes, or every five seconds when unchanged. Writes finish in a temporary file before replacing the snapshot, preventing external applications from reading a partly written file.
 
-[`Entrypoint.cs`](../src/GakumasIl2CppProbe/Entrypoint.cs) initializes in this order:
+The JSON is saved beside the Probe DLL. `GameStateReader` locates it through `target_assembly` in `doorstop_config.ini`.
 
-1. Check the loaded `GameAssembly.dll` and the IL2CPP domain.
-2. Find the `Assembly-CSharp.dll` image in the IL2CPP assembly list.
-3. Find fields and getters for scenes, screen layers, loading state, produce progress, and master data.
-4. Write the initialization result to JSON and start a task that reads state periodically.
+Game updates can change type names or structures and make fields unavailable. If required modules or the IL2CPP runtime are unavailable at startup, the Probe records the result and stops initialization. It does not retry automatically.
 
-Game types, fields, and methods are found by name. If a game update changes their names or structure, some information may become unavailable. The Probe uses APIs such as `il2cpp_field_get_value_object` to read values and `il2cpp_runtime_invoke` to call getters. For background reads, it attaches the thread to the IL2CPP domain as needed and detaches it afterward.
+## Using the library
 
-If the module or domain is unavailable during initialization, the Probe writes the result to JSON and exits. It does not retry initialization within `Start()`.
+`Read()` reads the latest state once; `WatchAsync()` returns updates continuously. `WatchAsync()` rereads on file changes and checks once per second even without a notification, so it can detect game exit or stopped updates. It may return identical data; callers decide whether to update their display or send anything.
 
-## What the Probe reads
+```csharp
+using GakumasGameState;
 
-### Scenes and screens
+var reader = new GameStateReader(gamePath);
+var result = reader.Read();
 
-[`SceneReader.cs`](../src/GakumasIl2CppProbe/SceneReader.cs) identifies the current scene through the ScenePresenter held by `AndroidBackKey`. If that is unavailable, it also checks photography scene instances.
-
-For ordinary screens, [`OutGameScreenReader.cs`](../src/GakumasIl2CppProbe/OutGameScreenReader.cs) follows the scene's `_children` to find the foreground screen's Presenter and its parent screens. Searches are limited to a depth of 12 and navigation stacks to 128 entries.
-
-The same card details screen serves different purposes when opened from produce preparation or idol training. State therefore records both the current screen and the navigation path leading to it.
-
-| Data | Meaning |
-| --- | --- |
-| `ScenePresenter` / `InGameMode` | Current scene and game mode, such as produce or contest |
-| `Screen.Presenter` / `Path` | Foreground screen Presenter and the screen hierarchy from parent to child |
-| `NavigationStack` | Navigation information used to determine the screen's purpose |
-| `NavigationHomePage` / `NavigationCharacterId` | Home tab or character from which navigation started |
-| `Title` / `Overlay` | Screen heading and information about content overlaid on it |
-
-[`NavigationScope.cs`](../src/GakumasGameState/NavigationScope.cs) determines which part of the navigation history applies to the current screen. Screens such as Home and Commu form boundaries; classification uses the history after that boundary. This file and [`ScreenIds.cs`](../src/GakumasGameState/ScreenIds.cs) are compiled from the same source in both the Probe and the external library.
-
-### Produce progress
-
-[`ProgressReader.cs`](../src/GakumasIl2CppProbe/ProgressReader.cs) reads progress data from `UserDataManager`, including the scenario, difficulty, character, current stage, week or day, audition name, and time remaining until the next audition.
-
-Progress is read only in produce mode and when an audition replay is not playing. Since `ProduceScenePresenter` is also used for contest, training, and Idol Road, the reader checks the game mode as well as the Presenter name.
-
-`GameStateReader` can return `Ready` when it has a scene even if progress data is unavailable. In that case, `Progress` is `null`. Applications must check that the fields they need have values, as well as checking for `Ready`.
-
-### Playback state and names
-
-Playback position, duration, stopped state, and related information for lives, commu, music, and media videos are read from their respective models or players.
-
-| Target | Main implementation |
-| --- | --- |
-| Lives and screens waiting for a live to start | [`LiveReader.cs`](../src/GakumasIl2CppProbe/LiveReader.cs) |
-| Commu timelines | [`StoryProgressReader.cs`](../src/GakumasIl2CppProbe/StoryProgressReader.cs) |
-| Music player | [`MusicPlayerReader.cs`](../src/GakumasIl2CppProbe/MusicPlayerReader.cs) |
-| Media screens and videos | [`MediaReader.cs`](../src/GakumasIl2CppProbe/MediaReader.cs) |
-
-[`MasterReader.cs`](../src/GakumasIl2CppProbe/MasterReader.cs) reads character and song names from in-game master data. Song titles read from the screen are stored separately: `MasterTitle` is the master-data title, while `DisplayedTitle` is the title displayed on screen.
-
-The event name for an event commu is read from the model of the commu list it was played from. Ordinary lists and unit-event lists use different models, so the reader handles their commu groups separately. It checks that the playing commu ID belongs to the group. If membership cannot be confirmed, it does not substitute the name from the parent event page.
-
-Unavailable fields may contain `null`. For example, a `null` playback position means it was not obtained, which differs from a position of zero seconds. Applications must also distinguish unknown values from `false` or 0.
-
-## JSON output and update intervals
-
-[`StateReader.cs`](../src/GakumasIl2CppProbe/StateReader.cs) waits four seconds after its task starts, then normally reads state once per second. `Publish()` in [`Entrypoint.cs`](../src/GakumasIl2CppProbe/Entrypoint.cs) writes the results as follows:
-
-- Write new JSON when the content changes.
-- Even if the content is unchanged, write again when at least five seconds have passed since the last write.
-- Finish writing `probe-result.json.tmp` before replacing `probe-result.json`.
-
-Periodic writes allow the file's modification time to indicate whether the Probe is still running, even when the screen does not change. The JSON file contains only the latest snapshot.
-
-The JSON file is saved beside the Probe DLL specified by the `DOORSTOP_INVOKE_DLL_PATH` environment variable. `GameStateReader` reads the DLL path from `target_assembly` in `doorstop_config.ini` and opens the JSON file in that directory.
-
-`GameStateReader` converts the Probe's JSON into the public API's `GameStateReadResult`. The original JSON and public models have different data structures. When the CLI outputs a read result as JSON, enum values are converted to camelCase strings.
-
-## Reading state and watching updates
-
-[`GameProcess.cs`](../src/GakumasGameState/GameProcess.cs) searches running `gakumas` processes for an executable path matching the specified game directory. [`GameStateReader.cs`](../src/GakumasGameState/GameStateReader.cs) determines the read status using the matching process's start time and the JSON file's modification time.
-
-Executable paths are read through `QueryFullProcessImageName` in [`ProcessExecutable.cs`](../src/Shared/ProcessExecutable.cs). Setup uses the same code when checking which applications must close. This also allows it to identify the game when `Process.MainModule` is unavailable.
-
-| `GameStateReadStatus` | Meaning |
-| --- | --- |
-| `NotRunning` | The target game was not found, and no process-information read errors occurred |
-| `ProcessUnavailable` | Some process information could not be read, so the reader could not confirm whether the target game is running |
-| `ProbeUnavailable` | There is a problem with the Probe configuration, DLL, or output, or the Probe has not returned a usable result |
-| `Starting` | Waiting for output just after game startup, or the Probe is initializing |
-| `Stale` | JSON written after game startup has not been updated for more than 15 seconds |
-| `ReadFailed` | Configuration or JSON could not be read, or JSON could not be parsed |
-| `SceneUnavailable` | The Probe initialized, but the current ScenePresenter is unavailable |
-| `Ready` | A ScenePresenter was obtained and a `GameState` could be created |
-
-If the JSON file is missing or belongs to a previous game session, the reader returns `Starting` during the first 15 seconds after game startup and `ProbeUnavailable` afterward. A file belongs to a previous session if its modification time precedes the current game's start time.
-
-`Read()` reads state once at the time of the call. `WatchAsync()` uses `FileSystemWatcher` to reread whenever the file is created, changed, or renamed. It also rereads once per second without a notification, allowing it to detect game exit or stopped Probe updates.
-
-`WatchAsync()` may return the same content as before. Applications decide whether to skip display or transmission updates.
-
-## Public models, CLI, and TUI
-
-The main types representing game state are defined in [`GameState.cs`](../src/GakumasGameState/GameState.cs).
-
-| Type | Information |
-| --- | --- |
-| `GameStateReadResult` | Read status, game start time, loading state, and the resulting `GameState` |
-| `GameState` | Scene, screen, produce progress, and live playback state |
-| `GameScreen` | Screen name, navigation path, heading, and screen-specific details |
-| `ProduceProgress` | Progress stage, current action, scenario, next audition, and related information |
-| `StoryPlayback` / `LivePlayback`, etc. | Playback target, title, position, duration, playback state, and related information |
-
-`SceneKind`, `Screen.Kind`, and `MenuSection` are determined from Presenter names, game modes, and navigation information. Screen classification is implemented in [`ScreenCatalog.cs`](../src/GakumasGameState/ScreenCatalog.cs) and [`GameMenu.cs`](../src/GakumasGameState/GameMenu.cs). For example, Home tabs are classified separately even when they use the same Presenter. Audition screens also check replay and Idol Road information to determine their type.
-
-The CLI is implemented in [`Program.cs`](../src/GakumasState/Program.cs). Run these commands from the directory containing `GakumasState.exe`:
-
-```powershell
-.\GakumasState.exe state '<game-install-directory>'
-.\GakumasState.exe doctor '<game-install-directory>'
-.\GakumasState.exe watch '<game-install-directory>'
-.\GakumasState.exe tui '<game-install-directory>'
+if (result.Status == GameStateReadStatus.Ready)
+{
+    Console.WriteLine(result.State?.Screen?.Title);
+}
 ```
 
-`state` outputs one read result. `doctor` outputs the Probe configuration, DLL and JSON paths, JSON modification time, and related diagnostic information.
+The main models are defined in [GameState.cs](../src/GakumasGameState/GameState.cs).
 
-`watch` outputs changes to screens, navigation information, loading state, and other selected fields. These fields are selected in [`ScreenObservation`](../src/GakumasState/ScreenObservation.cs); it does not record all data, such as playback position. The TUI display is implemented in [`TerminalView.cs`](../src/GakumasState/TerminalView.cs).
+| Type | Contents |
+| --- | --- |
+| `GameStateReadResult` | Read status, game start time, loading state, and acquired data |
+| `GameState` | Scene, screen, produce progress, and live information |
+| `GameScreen` | Screen type, heading, hierarchy, and feature-specific data |
+| `ProduceProgress` | Scenario, difficulty, progress stage, action, and next audition |
+| `StoryPlayback` / `LivePlayback`, etc. | Playback target, position, duration, and playback state |
 
-## Files shared by State and RPC
+### Read status
 
-[`Installation.cs`](../src/GakumasInstallation/Installation.cs) handles file placement and updates; [`ReleasePackage.cs`](../src/GakumasInstallation/ReleasePackage.cs) verifies distribution packages. After installation, the game directory has this structure:
+`GameStateReadResult.Status` depends on the game process and the Probe's output. The checks are implemented in [GameStateReader.cs](../src/GakumasGameState/GameStateReader.cs).
+
+| Status | Meaning |
+| --- | --- |
+| `Ready` | The current scene was obtained |
+| `Starting` | Waiting for initial output, or the Probe is initializing |
+| `NotRunning` | The game at the specified installation path is not running |
+| `ProcessUnavailable` | Process information could not be read, so the running state is unknown |
+| `ProbeUnavailable` | The Probe configuration, DLL, or output is unavailable |
+| `Stale` | Output from this game session has not been updated for more than 15 seconds |
+| `ReadFailed` | Configuration or JSON could not be read, or JSON could not be parsed |
+| `SceneUnavailable` | The Probe initialized, but the current scene is unavailable |
+
+If output is missing or predates the current game session, the status is `Starting` for the first 15 seconds after game startup and `ProbeUnavailable` afterward.
+
+**`Ready` does not mean every field was acquired.** Check the fields your application needs. `null` means unavailable and differs from 0, `false`, or an empty array. The Probe's JSON and the public models have different structures; applications should use the public API.
+
+## Interpreting the data
+
+### Screen types, hierarchy, and headings
+
+A **Presenter** is an object the game uses to manage a screen. The Probe records the current Presenter, its parent screens, and navigation history. Screen classification combines those values with the game mode.
+
+For example, the same card details screen has different uses when opened from produce preparation or idol training. Its origin distinguishes those uses. Classification stops using an old origin after navigation to a different feature.
+
+| Field | Meaning |
+| --- | --- |
+| `Screen.Kind` | Screen type classified by State |
+| `Screen.Path` | Parent-child Presenter hierarchy leading to the current screen |
+| `Screen.NavigationStack` | Navigation information used to identify the origin |
+| `Screen.Title` | Page heading |
+| `Screen.Overlay` | Modal or other content over the page |
+| `Screen.ForegroundTitle` | Overlay heading when an overlay exists; otherwise, the page heading |
+
+Presenter hierarchy and navigation history are separate from Unity's visual-object hierarchy. See [ScreenCatalog.cs](../src/GakumasGameState/ScreenCatalog.cs) for classification and [NavigationScope.cs](../src/GakumasGameState/NavigationScope.cs) for the applicable navigation history.
+
+### Produce and replays
+
+Produce data includes the scenario, difficulty, idol, progress stage, and time remaining until the next audition. The scenario determines whether progress uses weeks or days.
+
+Normal produce progress and audition replays are handled separately. Contest and training also use the same audition Presenters, so a type name alone does not establish that produce is in progress. Replays do not reuse the player's active produce data.
+
+Acquisition is implemented in [ProgressReader.cs](../src/GakumasIl2CppProbe/ProgressReader.cs). Scene and screen data may still be available when produce progress is not.
+
+### Names and playback
+
+Names, song titles, and credits distinguish displayed text from master-data names. For song titles, `DisplayedTitle` is the on-screen text; `MasterTitle` is the master-data name. Do not treat a master-data name as displayed text when the latter is unavailable.
+
+An event commu's event name comes from the group containing the playing commu. Substituting the background event page's name could identify a different event, so the reader does not do that.
+
+Position, duration, speed, and suspended playback are read from each player. A suspended live can mean that a skip-confirmation dialog is open; it does not imply the existence of a normal pause button.
+
+| Target | Reader |
+| --- | --- |
+| Lives and waiting-to-start screens | [LiveReader.cs](../src/GakumasIl2CppProbe/LiveReader.cs) |
+| Commu | [StoryProgressReader.cs](../src/GakumasIl2CppProbe/StoryProgressReader.cs) |
+| Music | [MusicPlayerReader.cs](../src/GakumasIl2CppProbe/MusicPlayerReader.cs) |
+| Media videos | [MediaReader.cs](../src/GakumasIl2CppProbe/MediaReader.cs) |
+
+## Shared installation with RPC
+
+State and RPC share the in-game Probe and loader. Their application files are stored separately. Uninstalling one product retains the shared files needed by the other.
 
 ```text
 <game-install-directory>/
-  gakumas.exe
   winhttp.dll
   doorstop_config.ini
   GakumasState/
     installation.json
     runtime/<runtimeId>/
-      probe/GakumasIl2CppProbe.dll
-      probe/probe-result.json
-      loader/...
     products/
-      state/releases/<id>/cli/...
-      rpc/releases/<id>/bridge/...
+      state/releases/<id>/
+      rpc/releases/<id>/
 ```
 
-`runtime` holds the Probe and loader shared by both products. `products` keeps the State and RPC executables separate. `installation.json` records the active shared files, installed products, and incomplete installation or removal operations.
+`installation.json` records the active shared files and installed products. Setup prevents overlapping operations on the same game and checks that the game and related applications have closed before updating files. Interrupted operations can resume with the same package.
 
-Product license materials are placed in `cli/` or `bridge/`. Shared license materials and Doorstop source code are placed in `loader/`. All files, including license materials, are verified against SHA-256 hashes in the manifest. License materials at the ZIP's root are checked against the same materials stored with the product.
+Once both products are uninstalled, the shared files, `winhttp.dll`, and `doorstop_config.ini` are removed. See [Installation.cs](../src/GakumasInstallation/Installation.cs) for the implementation and [Updating the reader DLL](maintenance.md#updating-the-reader-dll) for distribution compatibility rules.
 
-During installation, setup verifies the package and acquires a lock to prevent overlapping operations for the same game. After confirming that the game and related applications have closed, it copies the files and switches the Doorstop configuration. Once installation is complete, it removes obsolete files.
+## How UI diagnostics work
 
-If applications that must close are running, setup lists all their names. Applications with the same name in another installation directory are excluded. If an executable's location cannot be confirmed, setup lists the applications it could not verify and stops the operation.
+`ui-dump` captures Unity UI objects once for investigation. It is independent of normal acquisition and screen classification, and runs only when explicitly enabled. See [Inspecting UI structure](maintenance.md#inspecting-ui-structure) for setup and usage.
 
-The `Pending` record remains after a failure, allowing installation to resume with the same package. There is no automatic rollback of the entire installation to its previous state. [`InstallFiles.cs`](../src/GakumasInstallation/InstallFiles.cs) handles path validation and writes through temporary files.
+UI capture runs on Unity's main thread; JSON conversion and file writes run outside it. The Dobby hooking library detects calls to `UnitySynchronizationContext.Exec` to locate the main thread. The original game method runs before the Probe checks for capture requests.
 
-### Selecting the reader DLL
+The CLI and Probe exchange request and result JSON files. Request IDs, Probe session IDs, and game start times prevent results from different game sessions from being mixed.
 
-| Manifest value | Purpose |
-| --- | --- |
-| `Version` / `Id` | Product version and distribution package ID |
-| `RuntimeVersion` | Shared-file version, taken from the Probe assembly version |
-| `RuntimeId` | ID for the shared file set, calculated from the version, `ReaderContract`, file paths, and hashes |
-| `ReaderContract` | Number used to track reader-data compatibility |
-
-Setup compares the installed shared files with the package and selects them under these conditions:
-
-- If `ReaderContract` matches and the package contains older shared files, verify and use the installed files.
-- If `RuntimeVersion` matches, `RuntimeId` differs, and the other product is also installed, stop with a conflict.
-- If `ReaderContract` differs, switch only when the other product is not installed and the package's shared files are newer.
-
-Uninstallation removes the selected product's directory. Shared files remain while either State or RPC is installed. Once both have been uninstalled, `winhttp.dll`, `doorstop_config.ini`, and the `GakumasState` directory are also removed.
-
-## Screen-transition diagnostics
-
-Place the following files in the Probe directory to enable transition logging or additional reads during transitions:
-
-| File | Behavior |
-| --- | --- |
-| `trace-screen-transitions` | Check screen and loading state every 125 milliseconds and record changes in `screen-transitions.jsonl` |
-| `refresh-on-transition` | When `dobby.dll` is present, hook selected methods and request a fresh state read on events such as loading completion |
-
-The Probe checks for these files during initialization. If both `trace-screen-transitions` and `dobby.dll` are present, it also logs callbacks when the selected methods run. Hooked methods execute their original logic before logging or requesting a fresh read. See [`ScreenTransitionTrace.cs`](../src/GakumasIl2CppProbe/ScreenTransitionTrace.cs) and [`TransitionCallbackTrace.cs`](../src/GakumasIl2CppProbe/TransitionCallbackTrace.cs).
-
-Ordinary distribution builds do not include Dobby. It is added when the RPC build uses `-IncludeTransitionDiagnostics`. Enabling these features does not stop the normal once-per-second reads.
-
-## Adding or changing features
-
-1. Check the in-game type, field, and getter names. Read the value in the relevant Probe `*Reader.cs` and write it to JSON.
-2. Add the field to the `GakumasGameState` model and read it in `GameStateReader`.
-3. Update `ScreenIds`, `ScreenCatalog`, and `GameMenu` if classification is needed.
-4. Check the values in the CLI and TUI. If RPC will use them, add its display logic too.
-
-After changes, use `state` to check values and screen classification, then use `watch` to check changes as you navigate. If a game update causes a problem, inspect `doctor` output and `probe-result.json`. Determine whether the Probe cannot obtain the data or whether reading and classification after acquisition are at fault.
-
-For changes to the distributed reader DLL version or data compatibility, see [Updating the reader DLL](maintenance.md#updating-the-reader-dll).
+UI diagnostic mode also detects game shutdown and waits for active reads before IL2CPP shuts down. **This shutdown handling applies only to UI diagnostic mode.** See [UiDumpService.cs](../src/GakumasIl2CppProbe/UiDumpService.cs) and [ReaderLifetime.cs](../src/GakumasIl2CppProbe/ReaderLifetime.cs).

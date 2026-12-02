@@ -10,5 +10,6 @@
   <ItemGroup>
     <Compile Include="..\GakumasGameState\NavigationScope.cs" Link="NavigationScope.cs" />
     <Compile Include="..\GakumasGameState\ScreenIds.cs" Link="ScreenIds.cs" />
+    <Compile Include="..\GakumasGameState\UiDump.cs" Link="UiDump.cs" />
   </ItemGroup>
 </Project>

@@ -14,7 +14,7 @@ public static partial class Entrypoint
         if (directory is null || !File.Exists(Path.Combine(directory, "trace-screen-transitions")))
             return;
 
-        await Task.Delay(TimeSpan.FromSeconds(4));
+        await Task.Delay(TimeSpan.FromSeconds(4), readerLifetime.Token);
         try
         {
             using var stream = new FileStream(Path.Combine(directory, "screen-transitions.jsonl"),
@@ -22,41 +22,47 @@ public static partial class Entrypoint
             using var writer = new StreamWriter(stream) { AutoFlush = true };
             using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(125));
             TransitionSample? previous = null;
-            for (var changes = 0; changes < 2048;)
+            for (var changes = 0; changes < 2048 && !readerLifetime.IsStopping;)
             {
                 while (transitionCallbacks.TryDequeue(out var callback))
                     writer.WriteLine(JsonSerializer.Serialize(callback));
 
-                var thread = il2cpp_thread_current() == IntPtr.Zero ? il2cpp_thread_attach(fields.Domain) : IntPtr.Zero;
-                try
+                using (var access = readerLifetime.Enter())
                 {
-                    if (il2cpp_thread_current() != IntPtr.Zero)
+                    if (access is null)
+                        return;
+                    var thread = il2cpp_thread_current() == IntPtr.Zero ? il2cpp_thread_attach(fields.Domain) : IntPtr.Zero;
+                    try
                     {
-                        var sample = ReadTransitionSample(fields.Scene);
-                        if (sample != previous)
+                        if (il2cpp_thread_current() != IntPtr.Zero)
                         {
-                            writer.WriteLine(JsonSerializer.Serialize(new { at = DateTimeOffset.UtcNow, sample }));
-                            previous = sample;
-                            changes++;
+                            var sample = ReadTransitionSample(fields.Scene);
+                            if (sample != previous)
+                            {
+                                writer.WriteLine(JsonSerializer.Serialize(new { at = DateTimeOffset.UtcNow, sample }));
+                                previous = sample;
+                                changes++;
+                            }
                         }
                     }
-                }
-                catch (Exception error)
-                {
-                    writer.WriteLine(JsonSerializer.Serialize(new { at = DateTimeOffset.UtcNow, error = error.GetType().Name }));
-                    return;
-                }
-                finally
-                {
-                    if (thread != IntPtr.Zero)
-                        il2cpp_thread_detach(thread);
+                    catch (Exception error)
+                    {
+                        writer.WriteLine(JsonSerializer.Serialize(new { at = DateTimeOffset.UtcNow, error = error.GetType().Name }));
+                        return;
+                    }
+                    finally
+                    {
+                        if (thread != IntPtr.Zero)
+                            il2cpp_thread_detach(thread);
+                    }
                 }
 
-                await timer.WaitForNextTickAsync();
+                await timer.WaitForNextTickAsync(readerLifetime.Token);
             }
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
+        catch (OperationCanceledException) when (readerLifetime.IsStopping) { }
     }
 
     private static TransitionSample ReadTransitionSample(SceneFields fields)

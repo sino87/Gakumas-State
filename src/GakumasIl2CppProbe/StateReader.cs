@@ -5,16 +5,20 @@ public static partial class Entrypoint
     private sealed record RuntimeFields(IntPtr Domain, SceneFields Scene, ProgressFields? Produce);
 
     private static readonly SemaphoreSlim stateRefresh = new(0, 1);
+    private static readonly ReaderLifetime readerLifetime = new();
 
     private static async Task SampleStateAsync(RuntimeFields fields)
     {
-        await Task.Delay(TimeSpan.FromSeconds(4));
+        await Task.Delay(TimeSpan.FromSeconds(4), readerLifetime.Token);
         object? lastProduceScenario = null;
-        while (true)
+        while (!readerLifetime.IsStopping)
         {
             try
             {
-                Publish(ReadState(fields, ref lastProduceScenario));
+                var sample = ReadState(fields, ref lastProduceScenario);
+                if (readerLifetime.IsStopping)
+                    return;
+                Publish(sample);
             }
             catch (Exception error)
             {
@@ -22,7 +26,7 @@ public static partial class Entrypoint
                 return;
             }
 
-            await stateRefresh.WaitAsync(TimeSpan.FromSeconds(1));
+            await stateRefresh.WaitAsync(TimeSpan.FromSeconds(1), readerLifetime.Token);
         }
     }
 
@@ -37,6 +41,9 @@ public static partial class Entrypoint
 
     private static object ReadState(RuntimeFields fields, ref object? lastProduceScenario)
     {
+        using var access = readerLifetime.Enter();
+        if (access is null)
+            return new { probe = "runtime_stopping" };
         var attachedThread = IntPtr.Zero;
         if (il2cpp_thread_current() == IntPtr.Zero)
         {

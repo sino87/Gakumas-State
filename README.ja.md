@@ -2,7 +2,7 @@
 
 [English](README.md) | 日本語
 
-DMM版『学園アイドルマスター』の画面やプレイ状況を取得するC#ライブラリです。
+DMM版『学園アイドルマスター』の画面やプレイ状況を取得するC#ライブラリです。取得結果を確認できるCLI・TUIを付属しています。
 
 ## 要件
 
@@ -12,8 +12,10 @@ DMM版『学園アイドルマスター』の画面やプレイ状況を取得�
 
 ## インストール
 
-ゲームを終了し、[Releases](https://github.com/sino87/Gakumas-State/releases)からダウンロードしたZIPを展開して `GakumasStateSetup.exe` を実行します。
-インストール後は、ゲームを起動し、セットアップの「TUIを開く」を選ぶとプレイ状況を確認できます。
+1. ゲームを終了する。
+2. [Releases](https://github.com/sino87/Gakumas-State/releases)からZIPをダウンロードして展開する。
+3. `GakumasStateSetup.exe` を実行してインストールする。
+4. ゲームを起動し、セットアップの「TUIを開く」でプレイ状況を確認する。
 
 アップデート・修復・アンインストールも `GakumasStateSetup.exe` から行えます。
 
@@ -31,7 +33,7 @@ Console.WriteLine(result.State?.Screen?.Title);
 
 CLIの使い方は `GakumasState.exe --help` で確認できます。
 
-内部の仕組みは [技術解説](docs/architecture.ja.md)、ビルド手順は [ビルドとリリース](docs/maintenance.ja.md) を参照してください。
+開発者向け: [技術解説](docs/architecture.ja.md) / [開発・保守ガイド](docs/maintenance.ja.md)
 
 ## ライセンス
 

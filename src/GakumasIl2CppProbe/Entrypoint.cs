@@ -84,6 +84,7 @@ public static partial class Entrypoint
         var progress = FindProgressFields(gameImage);
         runtimeFields = new RuntimeFields(domain, scene, progress);
         ConfigureTransitionCallbacks(gameImage, module, scene);
+        ConfigureUiDump(domain, module, scene);
 
         return new
         {

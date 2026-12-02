@@ -22,6 +22,8 @@ if (args is ["-h" or "--help"])
 }
 
 var command = args.Length > 0 ? args[0] : "tui";
+if (command == "ui-dump")
+    return await UiDumpCommand.RunAsync(args[1..], FindGameRoot());
 if (args.Length > 2 || command is not ("tui" or "state" or "doctor" or "watch"))
 {
     Console.Error.WriteLine(usage);

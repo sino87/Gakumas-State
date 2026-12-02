@@ -204,6 +204,9 @@ public static partial class Entrypoint
 
     private static void TraceTransitionCallback(string name, SceneFields fields, int? page = null)
     {
+        using var access = readerLifetime.Enter();
+        if (access is null)
+            return;
         if (!CanTraceCallback())
             return;
 
