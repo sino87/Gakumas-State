@@ -30,7 +30,7 @@ Run GitHub Actions' "Build release draft" workflow with a version number to crea
 
 ### Updating the reader DLL
 
-State and RPC share the reader DLL, so both DLL contents and data compatibility need versioning.
+Because State and RPC share the reader DLL, updates need to account for both the DLL version and compatibility with its data format.
 
 | Value | When to change it |
 | --- | --- |
@@ -48,7 +48,9 @@ Setup switches shared files under these conditions:
 
 ### Updating runtimes and licenses
 
-Set runtime versions, URLs, and SHA-256 hashes in [build/runtime.json](../build/runtime.json). Keep the Doorstop binary and its corresponding source on the same version. Obtain .NET's CoreCLR and standard libraries from the same official runtime ZIP.
+Every package includes Doorstop, the .NET runtime, and Dobby for shutdown handling, with versions, URLs, and SHA-256 hashes managed in [build/runtime.json](../build/runtime.json). When updating them, keep the Doorstop binary and its corresponding source on the same version, and obtain .NET's CoreCLR and standard libraries from the same official runtime ZIP.
+
+To build from downloaded archives, pass `-DependencyDirectory` containing `doorstop.zip`, `doorstop-source.zip`, `dotnet.zip`, and `dobby.zip`.
 
 When updating a dependency, also update its version, source URL, and license-document SHA-256 hashes in [licenses/packages.json](../licenses/packages.json). Line-ending changes affect hashes, so `.gitattributes` disables Git's line-ending conversion for these license documents.
 
@@ -74,46 +76,96 @@ Run these commands from the directory containing `GakumasState.exe`:
 | `watch` | Record changes to screens, navigation, loading state, and selected related fields |
 | `tui` | View current state interactively |
 
-`watch` does not record every field, such as playback position. See [ScreenObservation.cs](../src/GakumasState/ScreenObservation.cs) for the selected fields.
+`watch` records changes to screens, loading state, and related fields; it is not a full recording of all data, including playback position. See [ScreenObservation.cs](../src/GakumasState/ScreenObservation.cs) for the fields included.
 
-If acquisition fails after a game update, first use `doctor` to check configuration and output updates. Then compare `state` with the game screen. If the value exists in the Probe's `probe-result.json`, check conversion to public models and screen classification.
+If data becomes unavailable after a game update, use `doctor` to check the configuration and whether output is being updated, then compare the `state` result with the game screen. If the value is already present in the Probe's `probe-result.json`, check the conversion to public models and the screen classification.
 
-To add a feature, update the relevant Probe `*Reader.cs`, JSON output, and the models and reader in `GakumasGameState`. Update `ScreenIds`, `ScreenCatalog`, and `GameMenu` if classification is needed, then verify the results in the CLI and TUI. Add any Discord display logic in RPC.
+When adding a field, update the relevant Probe `*Reader.cs`, its JSON output, and the models and reader in `GakumasGameState` together. If screen classification also changes, update `ScreenIds`, `ScreenCatalog`, and `GameMenu` as well. Verify the results in the CLI and TUI before adding any Discord display logic in RPC.
+
+## Inspecting internal data
+
+With a supported Probe installed, diagnostics can be started and stopped while the game is running, including alongside RPC. Updating the DLL requires a game restart, but changing which fields you inspect does not.
+
+Run from the CLI directory:
+
+```powershell
+.\GakumasState.exe diagnostics start '<game-install-directory>'
+.\GakumasState.exe inspect '<game-install-directory>' --request query.json --output result.json
+.\GakumasState.exe diagnostics stop '<game-install-directory>'
+```
+
+Use `diagnostics status` to check availability, or Ctrl+C to cancel a request in progress. Diagnostics return to a disabled state on the next game launch.
+
+### Inspection queries
+
+For example, this `query.json` inspects the current screen's `_model`:
+
+```json
+{
+  "root": "current",
+  "path": [{ "field": "_model" }],
+  "depth": 1,
+  "includeMetadata": true
+}
+```
+
+| Field | Values |
+| --- | --- |
+| `root` | `roots` (list starting points), `scene`, `current`, `previous`, `parent`, `navigation`, `overlay`, or `type` |
+| `rootIndex` | Zero-based index. Parents start nearest the current screen; navigation follows the recorded list |
+| `type` | For `root: "type"`, specify `assembly`, `namespace`, and `name` to read static fields |
+| `path` | Follow `{"field":"name"}`, `{"index":0}`, or `{"getter":"PropertyName"}` in sequence |
+| `depth` | Expansion depth from the selected value, 0–8; default 1 |
+| `offset` / `count` | Array or list range, zero-based; default first 32 items, maximum 128 |
+| `includeMetadata` | Include field, property, and method definitions of the selected type; default `true` |
+
+For a static-field starting point:
+
+```json
+{
+  "root": "type",
+  "type": {
+    "assembly": "Assembly-CSharp.dll",
+    "namespace": "Campus.Common.User",
+    "name": "UserDataManager"
+  },
+  "path": [
+    { "field": "_instance" },
+    { "field": "_apiResponseCacheData" }
+  ],
+  "depth": 1
+}
+```
+
+Use exact internal field names. Arrays, `List<T>`, and `RepeatedField<T>` support element inspection. For other collection types, inspect their fields and metadata.
+
+Listing properties does not call their getters; only an explicit `getter` step invokes a parameterless property getter. Such a call may have side effects. Diagnostics do not support setting values or running arbitrary methods.
+
+C# callers can use `GakumasGameState.Diagnostics.DiagnosticsClient.StartAsync()`, `InspectAsync(query)`, and `StopAsync()`.
+
+### Results and limits
+
+`value` contains the selected value and expanded fields, `members` contains type definitions, and `before` / `after` contain screen context. Null values, missing fields, unsupported types, and getter exceptions have distinct statuses. Zero, false, and empty strings are preserved.
+
+Each request resolves its starting point again, so object references are not carried over from previous requests. If the screen changes or a limit is reached during inspection, the result reports it in `issues` with a `partial` status.
+
+Limits are 1,024 nodes, 1,024 metadata members, 32,768 characters per string, 262,144 total text characters, and 50 milliseconds of traversal. Native calls already in progress cannot be forcibly interrupted, so 50 milliseconds is not a strict execution-time guarantee. Requests expire after 10 seconds.
+
+Availability and thread information are also saved in `diagnostics-status.json` beside the Probe. Review diagnostic files before sharing: they may contain player information.
 
 ## Inspecting UI structure
 
-`ui-dump` captures screen text, components, and parent-child relationships as JSON. It is a development feature and is disabled in ordinary distribution packages. Use a test installation without RPC to avoid conflicts over shared files.
-
-1. Build with `-IncludeUiDiagnostics` and install the diagnostic package. This bundles the Dobby hooking library.
-2. With the game closed, create an empty `enable-ui-dump` file beside the Probe DLL. Use `doctor` to find its path.
-3. Start the game, open the screen to inspect, and run this command from the CLI directory:
+Start diagnostics, then capture screen text and Unity object relationships once:
 
 ```powershell
-.\GakumasState.exe ui-dump '<game-install-directory>' --output '<output-directory>\ui-dump.json'
+.\GakumasState.exe ui-dump '<game-install-directory>' --output ui-dump.json
 ```
 
-Omit `--output` to print to standard output. Add `--include-inactive` to include inactive objects under the discovered root canvases. Ctrl+C cancels the request. Requests expire after 10 seconds; running captures check cancellation between reads.
+Omit `--output` to print to standard output. Add `--include-inactive` to include inactive objects.
 
-### Reading the result
+The `nodes` result contains names, parent IDs, paths, active states, components, and text, with text preserved without normalization or deduplication. However, the values of `Selectable.interactable` and `CanvasGroup.alpha` alone are not enough to determine actual visibility or clickability.
 
-| Field | Contents |
-| --- | --- |
-| `nodes` | Names, parent IDs, indexed paths, active states, component types, enabled states, text, and related properties |
-| `before` / `after` | Screen, overlay, and navigation information before and after capture |
-| `status` | `complete`, `partial`, `cancelled`, or `failed` |
-| `issues` / `limits` | Capture problems and applied limits |
-
-Text is saved without normalization or deduplication. `Selectable.interactable` and `CanvasGroup.alpha` are also recorded, but these values alone do not establish actual visibility or clickability.
-
-Limits are 6,000 nodes, depth 24, 128 components per node, 32,768 characters per string, and 1,000,000 combined text/name characters. Traversal stops after exceeding 50 milliseconds, but an active native call cannot be forcibly interrupted. Reaching a limit or detecting a screen change during capture produces `partial`.
-
-If diagnostics are unavailable, check availability and thread information in `ui-dump-status.json` beside the Probe. Missing types, methods, or Dobby stop UI diagnostics while normal state acquisition continues.
-
-### Finishing diagnostics
-
-Close the game and remove `enable-ui-dump`. UI diagnostics will not be enabled on the next launch. Diagnostic status, request, result, and lock files, as well as saved dumps, can then be removed.
-
-Dumps may contain player names and other displayed text. Review them before sharing.
+Limits are 6,000 nodes, depth 24, 128 components per node, 32,768 characters per string, 1,000,000 total text characters, and 50 milliseconds of traversal. Limits and screen changes appear in `issues`; captured data is returned. Missing UI types do not prevent internal-object inspection or normal state acquisition.
 
 ## Recording screen transitions
 
@@ -122,9 +174,9 @@ With the game closed, create the required empty files beside the Probe DLL, then
 | File | Behavior |
 | --- | --- |
 | `trace-screen-transitions` | Check every 125 milliseconds and record screen/loading changes in `screen-transitions.jsonl` |
-| `refresh-on-transition` | Read again on notifications such as loading completion, in addition to normal once-per-second reads; requires Dobby |
+| `refresh-on-transition` | Read again on notifications such as loading completion, in addition to normal once-per-second reads |
 
-RPC diagnostic builds include Dobby when built with `-IncludeTransitionDiagnostics`. If both `trace-screen-transitions` and Dobby are present, calls to the selected methods are also logged. Hooked methods run their original logic before logging or requesting another read.
+`trace-screen-transitions` also logs calls to selected methods. These diagnostic hooks are enabled only by the marker files. Hooked methods run their original logic before logging or requesting another read.
 
 See [ScreenTransitionTrace.cs](../src/GakumasIl2CppProbe/ScreenTransitionTrace.cs) and [TransitionCallbackTrace.cs](../src/GakumasIl2CppProbe/TransitionCallbackTrace.cs).
 

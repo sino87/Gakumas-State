@@ -8,7 +8,7 @@ See the [README](../README.md) for installation and the [development and mainten
 
 ## Data flow
 
-The in-game reader DLL is called the **Probe**. It reads game objects and saves the latest state to `probe-result.json`. External applications read that file through `GameStateReader`.
+The **Probe** is the in-game reader DLL. It saves the latest state from game objects to `probe-result.json`, which external applications read through `GameStateReader`.
 
 ```mermaid
 flowchart TB
@@ -19,7 +19,7 @@ flowchart TB
     Reader --> RPC["Gakumas RPC DMM"]
 ```
 
-Acquiring data inside the game is separate from classifying screens and converting the results. RPC decides what to display in Discord. It bundles the required reader files, so the State CLI and TUI do not need to run.
+Data acquisition inside the game is separate from screen classification and data conversion. RPC uses the results to decide what to display in Discord and bundles the required reader files, so the State CLI and TUI do not need to run alongside it.
 
 | Project | Role |
 | --- | --- |
@@ -32,19 +32,21 @@ Acquiring data inside the game is separate from classifying screens and converti
 
 ## Reading inside the game
 
-**Unity Doorstop** loads the Probe when the game starts. It uses the DLL and .NET runtime paths in `doorstop_config.ini` in the game directory. The Probe runs on the bundled .NET 10 runtime; external applications use a separately installed .NET 10 runtime.
+When the game starts, **Unity Doorstop** loads the Probe using the DLL and .NET runtime paths from `doorstop_config.ini` in the game directory. The Probe runs on the bundled .NET 10 runtime, while external applications require a separate .NET 10 installation.
 
 The Probe uses the game's IL2CPP APIs to find types, fields, and properties by name. Initialization is in [Entrypoint.cs](../src/GakumasIl2CppProbe/Entrypoint.cs); periodic reads are in [StateReader.cs](../src/GakumasIl2CppProbe/StateReader.cs).
 
-Normal acquisition waits four seconds after initialization, then reads once per second. It writes JSON when data changes, or every five seconds when unchanged. Writes finish in a temporary file before replacing the snapshot, preventing external applications from reading a partly written file.
+The Probe normally waits four seconds after initialization, then reads state once per second. It saves JSON whenever the data changes and every five seconds even when unchanged. Each write finishes in a temporary file before replacing the snapshot, preventing external applications from reading a partly written file.
+
+Before reading game data, the Probe uses the bundled Dobby library to hook `il2cpp_shutdown`. On shutdown it cancels scheduled reads, prevents new reads, and waits for active reads to finish before calling the game's original shutdown function. If this hook cannot be initialized, acquisition does not start. See [RuntimeHooks.cs](../src/GakumasIl2CppProbe/RuntimeHooks.cs) and [ReaderLifetime.cs](../src/GakumasIl2CppProbe/ReaderLifetime.cs).
 
 The JSON is saved beside the Probe DLL. `GameStateReader` locates it through `target_assembly` in `doorstop_config.ini`.
 
-Game updates can change type names or structures and make fields unavailable. If required modules or the IL2CPP runtime are unavailable at startup, the Probe records the result and stops initialization. It does not retry automatically.
+Game updates can change type names or structures and make fields unavailable. If required modules or the IL2CPP runtime are unavailable at startup, the Probe records the result and stops initialization without retrying automatically.
 
 ## Using the library
 
-`Read()` reads the latest state once; `WatchAsync()` returns updates continuously. `WatchAsync()` rereads on file changes and checks once per second even without a notification, so it can detect game exit or stopped updates. It may return identical data; callers decide whether to update their display or send anything.
+Use `Read()` for a single read of the latest state, or `WatchAsync()` to receive updates continuously. The latter rereads on file changes and checks once per second even without a notification, allowing it to detect game exit or stopped updates. Since successive results may contain identical data, callers are responsible for deciding when to update their display or send anything.
 
 ```csharp
 using GakumasGameState;
@@ -65,7 +67,8 @@ The main models are defined in [GameState.cs](../src/GakumasGameState/GameState.
 | `GameStateReadResult` | Read status, game start time, loading state, and acquired data |
 | `GameState` | Scene, screen, produce progress, and live information |
 | `GameScreen` | Screen type, heading, hierarchy, and feature-specific data |
-| `ProduceProgress` | Scenario, difficulty, progress stage, action, and next audition |
+| `ProduceProgress` | Scenario, difficulty, progress stage, action, audition round, and next audition |
+| `TopsProgress` | TOPS title, idol, current section, and displayed section phase |
 | `StoryPlayback` / `LivePlayback`, etc. | Playback target, position, duration, and playback state |
 
 ### Read status
@@ -93,7 +96,7 @@ If output is missing or predates the current game session, the status is `Starti
 
 A **Presenter** is an object the game uses to manage a screen. The Probe records the current Presenter, its parent screens, and navigation history. Screen classification combines those values with the game mode.
 
-For example, the same card details screen has different uses when opened from produce preparation or idol training. Its origin distinguishes those uses. Classification stops using an old origin after navigation to a different feature.
+For example, produce preparation and idol training share a card details screen. State distinguishes those uses by checking where the screen was opened from, and stops using that origin once the player moves to a different feature.
 
 | Field | Meaning |
 | --- | --- |
@@ -101,37 +104,39 @@ For example, the same card details screen has different uses when opened from pr
 | `Screen.Path` | Parent-child Presenter hierarchy leading to the current screen |
 | `Screen.NavigationStack` | Navigation information used to identify the origin |
 | `Screen.Title` | Page heading |
+| `Screen.TopsTitle` | TOPS heading shared by its child screens |
+| `Screen.TopsPageTitle` | TOPS lineup or ranking page heading retained in its child screens |
 | `Screen.Overlay` | Modal or other content over the page |
 | `Screen.ForegroundTitle` | Overlay heading when an overlay exists; otherwise, the page heading |
 
-Presenter hierarchy and navigation history are separate from Unity's visual-object hierarchy. See [ScreenCatalog.cs](../src/GakumasGameState/ScreenCatalog.cs) for classification and [NavigationScope.cs](../src/GakumasGameState/NavigationScope.cs) for the applicable navigation history.
+Presenter hierarchy and navigation history are separate from Unity's visual-object hierarchy. See [ScreenCatalog.cs](../src/GakumasGameState/ScreenCatalog.cs) for classification, [TopsScreenCatalog.cs](../src/GakumasGameState/TopsScreenCatalog.cs) for TOPS screen definitions shared with the Probe, and [NavigationScope.cs](../src/GakumasGameState/NavigationScope.cs) for the applicable navigation history.
 
 ### Produce and replays
 
 Produce data includes the scenario, difficulty, idol, progress stage, and time remaining until the next audition. The scenario determines whether progress uses weeks or days.
 
-Normal produce progress and audition replays are handled separately. Contest and training also use the same audition Presenters, so a type name alone does not establish that produce is in progress. Replays do not reuse the player's active produce data.
+Normal produce progress and audition replays use separate data, so a replay does not use the player's active produce run. The same audition Presenters are also used by contest and training; classification therefore takes more than the type name into account.
 
 Acquisition is implemented in [ProgressReader.cs](../src/GakumasIl2CppProbe/ProgressReader.cs). Scene and screen data may still be available when produce progress is not.
 
 ### Names and playback
 
-Names, song titles, and credits distinguish displayed text from master-data names. For song titles, `DisplayedTitle` is the on-screen text; `MasterTitle` is the master-data name. Do not treat a master-data name as displayed text when the latter is unavailable.
+The library keeps displayed names, song titles, and credits separate from master-data names. For example, a song's `DisplayedTitle` is its on-screen text, while `MasterTitle` is the name in master data. A master-data name should not be treated as on-screen text when the latter is unavailable.
 
-An event commu's event name comes from the group containing the playing commu. Substituting the background event page's name could identify a different event, so the reader does not do that.
+Event page names come from in-game data and carry over to child screens until the player enters another feature; an unidentified name is returned as `null`. During commu playback, the event name comes from the group containing that commu. The background page's name is not used to fill a missing value, since it could belong to a different event.
 
-Position, duration, speed, and suspended playback are read from each player. A suspended live can mean that a skip-confirmation dialog is open; it does not imply the existence of a normal pause button.
+Each player supplies position, duration, speed, and suspension state. For live playback, this includes interruptions such as skip-confirmation dialogs; suspension does not imply that a normal pause button is available.
 
 | Target | Reader |
 | --- | --- |
-| Lives and waiting-to-start screens | [LiveReader.cs](../src/GakumasIl2CppProbe/LiveReader.cs) |
+| Live playback and ready screens | [LiveReader.cs](../src/GakumasIl2CppProbe/LiveReader.cs) |
 | Commu | [StoryProgressReader.cs](../src/GakumasIl2CppProbe/StoryProgressReader.cs) |
 | Music | [MusicPlayerReader.cs](../src/GakumasIl2CppProbe/MusicPlayerReader.cs) |
 | Media videos | [MediaReader.cs](../src/GakumasIl2CppProbe/MediaReader.cs) |
 
 ## Shared installation with RPC
 
-State and RPC share the in-game Probe and loader. Their application files are stored separately. Uninstalling one product retains the shared files needed by the other.
+State and RPC keep their application files separate but share the in-game Probe and loader. If one product is uninstalled, the shared files remain available to the other.
 
 ```text
 <game-install-directory>/
@@ -149,12 +154,12 @@ State and RPC share the in-game Probe and loader. Their application files are st
 
 Once both products are uninstalled, the shared files, `winhttp.dll`, and `doorstop_config.ini` are removed. See [Installation.cs](../src/GakumasInstallation/Installation.cs) for the implementation and [Updating the reader DLL](maintenance.md#updating-the-reader-dll) for distribution compatibility rules.
 
-## How UI diagnostics work
+## How diagnostics work
 
-`ui-dump` captures Unity UI objects once for investigation. It is independent of normal acquisition and screen classification, and runs only when explicitly enabled. See [Inspecting UI structure](maintenance.md#inspecting-ui-structure) for setup and usage.
+Diagnostics work independently of normal acquisition and screen classification, so they can be started and stopped while the game runs. Internal-object inspection and Unity UI capture share the same request handling and main-thread dispatch. See the maintenance guide for [usage](maintenance.md#inspecting-internal-data).
 
-UI capture runs on Unity's main thread; JSON conversion and file writes run outside it. The Dobby hooking library detects calls to `UnitySynchronizationContext.Exec` to locate the main thread. The original game method runs before the Probe checks for capture requests.
+On explicit activation, Dobby hooks `UnitySynchronizationContext.Exec`. Reads run on Unity's main thread after the original method. If a normal read holds the shared lock, diagnostics wait for another frame without blocking the main thread. JSON conversion and file writes run outside it.
 
-The CLI and Probe exchange request and result JSON files. Request IDs, Probe session IDs, and game start times prevent results from different game sessions from being mixed.
+Requests and results are checked against request, game-session, and activation IDs to reject stale data. Stopping diagnostics cancels pending work, while restarting reuses the existing hook. Game shutdown uses the same lifetime guard as normal acquisition.
 
-UI diagnostic mode also detects game shutdown and waits for active reads before IL2CPP shuts down. **This shutdown handling applies only to UI diagnostic mode.** See [UiDumpService.cs](../src/GakumasIl2CppProbe/UiDumpService.cs) and [ReaderLifetime.cs](../src/GakumasIl2CppProbe/ReaderLifetime.cs).
+Request handling is in [DiagnosticsHost.cs](../src/GakumasIl2CppProbe/DiagnosticsHost.cs), object inspection in [ObjectInspector.cs](../src/GakumasIl2CppProbe/ObjectInspector.cs), and the external interface in [DiagnosticsClient.cs](../src/GakumasGameState/DiagnosticsClient.cs).
