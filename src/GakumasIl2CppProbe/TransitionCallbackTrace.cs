@@ -9,7 +9,6 @@ public static partial class Entrypoint
     private const string LoadingHiddenCallback = "LoadingManager._HideImmediate";
     private const string HomePageShownCallback = "HomePageGroupPresenter.onPageShowed";
     private static readonly ConcurrentQueue<TransitionCallbackSample> transitionCallbacks = new();
-    private static readonly List<Delegate> transitionHooks = new();
     private static int callbackCount;
 
     private sealed record TransitionCallbackSample(DateTimeOffset At, string Callback, string? Status, TransitionSample? Sample, int? Page);
@@ -25,15 +24,8 @@ public static partial class Entrypoint
         if (!trace && !refresh)
             return;
 
-        var path = Path.Combine(directory, "dobby.dll");
-        if (!File.Exists(path))
-            return;
-
         try
         {
-            var library = NativeLibrary.Load(path);
-            var prepare = Marshal.GetDelegateForFunctionPointer<PrepareHook>(NativeLibrary.GetExport(library, "DobbyPrepare"));
-            var commit = Marshal.GetDelegateForFunctionPointer<CommitHook>(NativeLibrary.GetExport(library, "DobbyCommit"));
             var loading = il2cpp_class_from_name(gameImage, "Campus.Common", "LoadingManager");
             if (refresh)
             {
@@ -58,6 +50,9 @@ public static partial class Entrypoint
             HomePageMethod homePageCallback = (instance, page, method) =>
             {
                 homePageOriginal(instance, page, method);
+                using var access = readerLifetime.Enter();
+                if (access is null)
+                    return;
                 if (trace)
                     TraceTransitionCallback(HomePageShownCallback, fields, page);
                 if (refresh)
@@ -94,6 +89,9 @@ public static partial class Entrypoint
                 InstanceMethod callback = (instance, runtimeMethod) =>
                 {
                     original(instance, runtimeMethod);
+                    using var access = readerLifetime.Enter();
+                    if (access is null)
+                        return;
                     afterReturn();
                 };
                 Install(name, target, callback, trampoline => original = Marshal.GetDelegateForFunctionPointer<InstanceMethod>(trampoline));
@@ -108,7 +106,7 @@ public static partial class Entrypoint
                     return;
                 }
 
-                var prepared = prepare(target, Marshal.GetFunctionPointerForDelegate(callback), out var trampoline);
+                var prepared = nativeHooks.Prepare(target, Marshal.GetFunctionPointerForDelegate(callback), out var trampoline);
                 if (prepared != 0 || trampoline == IntPtr.Zero)
                 {
                     if (trace)
@@ -117,8 +115,8 @@ public static partial class Entrypoint
                 }
 
                 bindOriginal(trampoline);
-                transitionHooks.Add(callback);
-                var committed = commit(target);
+                nativeHooks.Retain(callback);
+                var committed = nativeHooks.Commit(target);
                 if (trace)
                     RecordTransitionCallback(name, committed == 0 ? "installed" : $"commit_failed:{committed}");
             }
@@ -226,12 +224,6 @@ public static partial class Entrypoint
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate void HomePageMethod(IntPtr instance, int page, IntPtr method);
-
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate int PrepareHook(IntPtr target, IntPtr callback, out IntPtr original);
-
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate int CommitHook(IntPtr target);
 
     [DllImport(GameAssembly, CallingConvention = CallingConvention.Cdecl)]
     private static extern IntPtr il2cpp_class_get_nested_types(IntPtr type, ref IntPtr iterator);

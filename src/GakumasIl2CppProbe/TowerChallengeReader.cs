@@ -77,17 +77,17 @@ public static partial class Entrypoint
         return result;
     }
 
-    private static object? ReadTowerExam(IntPtr presenter, MasterGetters masters)
+    private static object? ReadTowerExam(WindowPath window, MasterGetters masters)
     {
-        var model = ReadObjectField(presenter, "_model");
+        var model = ReadObjectField(window.Current, "_model");
         if (ReadObjectTypeName(model) != "Campus.InGame.Exam.ExamScreenModel" ||
             ReadScalarField(model, "<TowerId>k__BackingField") is not string towerId || string.IsNullOrWhiteSpace(towerId) ||
             ReadScalarField(model, "<TowerFloor>k__BackingField") is not int floor || floor <= 0)
             return null;
 
-        var parameter = ReadObjectGetter(presenter, "get_Parameter");
-        var hasParameter = ReadObjectTypeName(parameter) == "Campus.InGame.Exam.ExamParameterModel";
-        var characterId = hasParameter ? ReadScalarField(parameter, "<CharacterId>k__BackingField") as string : null;
+        var parameter = window.Exam?.Instance ?? IntPtr.Zero;
+        var hasParameter = window.Exam is not null;
+        var characterId = ReadScalarField(parameter, "<CharacterId>k__BackingField") as string;
         var cardId = ReadScalarField(model, "<TowerIdolCardId>k__BackingField") as string;
         var totalTurns = hasParameter ? ReadScalarGetter(parameter, "get_LimitTurn") as int? : null;
         var currentTurn = hasParameter ? ReadScalarGetter(parameter, "get_CurrentTurn") as int? : null;

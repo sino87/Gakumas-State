@@ -218,6 +218,8 @@ public sealed class GameStateReader(string installRoot)
                 return new(GameStateReadStatus.Ready, new GameState(snapshot.ScenePresenter, snapshot.Screen, progress, snapshot.Live?.ToPlayback())
                 {
                     InGameMode = snapshot.InGameMode,
+                    TopsProgress = snapshot.InGameMode == InGameMode.Refine && snapshot.Screen?.ExamReplay is null
+                        ? snapshot.TopsProgress : null,
                 }) { Loading = snapshot.Loading };
             }
 
@@ -235,7 +237,7 @@ public sealed class GameStateReader(string installRoot)
 
     private sealed record ProbeSnapshot(
         string? Probe, string? SceneProbe, string? ScenePresenter, GameScreen? Screen, ProduceProgress? Progress,
-        ProbeLivePlayback? Live, InGameMode? InGameMode, ScreenLoadingState? Loading);
+        ProbeLivePlayback? Live, InGameMode? InGameMode, ScreenLoadingState? Loading, TopsProgress? TopsProgress);
 
     private sealed record ProbeLivePlayback(string? MusicId, string? MasterTitle, string? MasterDisplayTitle, string? DisplayedTitle, string? CharacterId, string? CharacterName,
         bool? IsPaused, float? PositionSeconds, float? DurationSeconds, LiveOrigin? Origin, ProduceScenario? ProduceScenario)

@@ -31,9 +31,9 @@ public enum GameMenuSection
 
 internal static class NavigationScope
 {
-    public static int FindStart<T>(IReadOnlyList<T> stack, Func<T, string> getPresenter)
+    public static int FindStart<T>(IReadOnlyList<T> stack, Func<T, string> getPresenter, int? endExclusive = null)
     {
-        for (var index = stack.Count - 1; index > 0; index--)
+        for (var index = (endExclusive ?? stack.Count) - 1; index > 0; index--)
         {
             if (IsRoot(getPresenter(stack[index])))
                 return index;
@@ -51,6 +51,7 @@ internal static class NavigationScope
         ScreenIds.ProducerRankingWindow or
         ScreenIds.TowerWindow or
         ScreenIds.PvpRateWindow or
+        ScreenIds.RefinePrepareWindow or
         ScreenIds.GashaWindow || GetMenuSection(presenter) is not null;
 
     public static GameMenuSection? GetMenuSection(string? presenter) => presenter switch
@@ -74,6 +75,8 @@ internal static class NavigationScope
         ScreenIds.WorkWindow => GameMenuSection.Work,
         ScreenIds.StoryEventWindow or
         ScreenIds.TrailEventWindow or
+        ScreenIds.HighScoreRushEventWindow or
+        ScreenIds.ResearchEventWindow or
         ScreenIds.PanelMissionScreen => GameMenuSection.Event,
         _ => null,
     };

@@ -61,7 +61,10 @@ public static partial class Entrypoint
                 inGameMode is not (null or ProduceMode) || isExamReplay)
                 lastProduceScenario = null;
             if (inGameMode != ProduceMode || isExamReplay)
-                return new { probe = "ready", sceneProbe, scenePresenter, screen, live, inGameMode, loading };
+            {
+                var topsProgress = inGameMode == RefineMode && !isExamReplay ? ReadTopsProgress(fields.Scene, window) : null;
+                return new { probe = "ready", sceneProbe, scenePresenter, screen, live, inGameMode, loading, topsProgress };
+            }
 
             var (progress, probe, error) = ReadProduceProgress(fields.Produce, fields.Scene, window, ref lastProduceScenario);
             return new { probe, sceneProbe, scenePresenter, screen, live, inGameMode, loading, progress, error };

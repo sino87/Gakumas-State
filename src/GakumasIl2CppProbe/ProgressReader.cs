@@ -76,6 +76,7 @@ public static partial class Entrypoint
                 isInterrupted = ReadScalarField(progress, "isInterrupted_"),
                 scenario,
                 week = ReadProduceWeek(progress, scenarioKind, scene.LocalizedTextLookup),
+                auditionRound = ReadProduceAuditionRound(produce, scenarioKind, stepType),
                 auditionName = ReadProduceAuditionName(window, produce, scenarioKind, stepType, scene),
                 previousAuditionName = window?.Presenter == ScreenIds.ScheduleEventScreen && stepType is int previousStep
                     ? ReadProduceAuditionStepName(produce, scenarioKind, previousStep, scene, preferHeaderName: false) : null,

@@ -22,7 +22,7 @@ function Copy-ZipEntry([string]$Archive, [string]$Entry, [string]$Destination) {
     finally { $zip.Dispose() }
 }
 
-function Copy-ReaderRuntime([string]$Payload, [string]$Stage, [string]$DependencyDirectory, [bool]$Diagnostics = $false) {
+function Copy-ReaderRuntime([string]$Payload, [string]$Stage, [string]$DependencyDirectory) {
     $definition = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\build\runtime.json') -Raw | ConvertFrom-Json -AsHashtable
     $doorstop = Get-DependencyArchive $definition.doorstop 'doorstop' $Stage $DependencyDirectory
     $source = Get-DependencyArchive $definition.doorstopSource 'doorstop-source' $Stage $DependencyDirectory
@@ -65,14 +65,12 @@ function Copy-ReaderRuntime([string]$Payload, [string]$Stage, [string]$Dependenc
         'License: licenses/dotnet.txt',
         'Third-party notices: licenses/dotnet-ThirdPartyNotices.txt'
     )
-    if ($Diagnostics) {
-        $dobby = Get-DependencyArchive $definition.dobby 'dobby' $Stage $DependencyDirectory
-        Copy-ZipEntry $dobby 'dobby_x64.dll' (Join-Path $Payload 'probe\dobby.dll')
-        $license = Join-Path $PSScriptRoot '..\licenses\Dobby.txt'
-        if ((Get-FileHash -LiteralPath $license).Hash -cne $definition.dobby.licenseSha256) { throw 'Dobby license SHA-256 does not match.' }
-        Copy-Item -LiteralPath $license -Destination (Join-Path $licenses 'Dobby.txt')
-        $notice += @('', "Dobby $($definition.dobby.version) - Apache-2.0", $definition.dobby.url, 'License: licenses/Dobby.txt')
-    }
+    $dobby = Get-DependencyArchive $definition.dobby 'dobby' $Stage $DependencyDirectory
+    Copy-ZipEntry $dobby 'dobby_x64.dll' (Join-Path $Payload 'probe\dobby.dll')
+    $license = Join-Path $PSScriptRoot '..\licenses\Dobby.txt'
+    if ((Get-FileHash -LiteralPath $license).Hash -cne $definition.dobby.licenseSha256) { throw 'Dobby license SHA-256 does not match.' }
+    Copy-Item -LiteralPath $license -Destination (Join-Path $licenses 'Dobby.txt')
+    $notice += @('', "Dobby $($definition.dobby.version) - Apache-2.0", $definition.dobby.url, 'License: licenses/Dobby.txt')
     [IO.File]::WriteAllText((Join-Path $loader 'THIRD-PARTY-NOTICES.txt'), ($notice -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
     [IO.File]::WriteAllText((Join-Path $loader 'runtime.json'), ($definition | ConvertTo-Json -Depth 5) + "`n", [Text.UTF8Encoding]::new($false))
 }

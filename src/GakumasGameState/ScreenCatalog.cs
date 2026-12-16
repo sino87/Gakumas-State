@@ -15,6 +15,7 @@ public enum GameScreenSection
     ProducerRanking,
     Tower,
     Contest,
+    Tops,
 }
 
 public static class ScreenCatalog
@@ -67,7 +68,20 @@ public static class ScreenCatalog
     private static GameScreenSection? ContestSection(string? presenter)
     {
         var section = GetSection(presenter);
-        return section is GameScreenSection.ProducerRanking or GameScreenSection.Tower or GameScreenSection.Contest ? section : null;
+        return section is GameScreenSection.ProducerRanking or GameScreenSection.Tower or GameScreenSection.Contest or GameScreenSection.Tops ? section : null;
+    }
+
+    public static GameScreenKind GetTopsPageKind(GameScreen screen)
+    {
+        if (TopsScreenCatalog.GetKind(screen.Presenter) is { } current)
+            return current;
+        var stack = screen.GetActiveNavigationStack();
+        for (var index = stack.Count - 1; index >= 0; index--)
+        {
+            if (TopsScreenCatalog.GetKind(stack[index]) is { } kind)
+                return kind;
+        }
+        return GameScreenKind.Unknown;
     }
 
     public static GameScreenSection? GetIdolSection(GameScreen? screen)
@@ -117,7 +131,8 @@ public static class ScreenCatalog
         return isPreparationScreen;
     }
 
-    private static (GameScreenKind Kind, GameScreenSection? Section) GetDefinition(string? presenter) => presenter switch
+    private static (GameScreenKind Kind, GameScreenSection? Section) GetDefinition(string? presenter) =>
+        TopsScreenCatalog.GetKind(presenter) is { } topsKind ? (topsKind, GameScreenSection.Tops) : presenter switch
     {
         ScreenIds.AuditionBattleStartScreen =>
             (GameScreenKind.ProduceAuditionStart, null),
@@ -144,6 +159,8 @@ public static class ScreenCatalog
             (GameScreenKind.ProduceAuditionSelection, null),
         ScreenIds.ProduceEvaluateScreen =>
             (GameScreenKind.ProduceEvaluation, null),
+        ScreenIds.ProduceBeforeLiveEvaluateHifScreen =>
+            (GameScreenKind.ProduceBeforeLiveEvaluation, null),
         ScreenIds.ScheduleEventScreen =>
             (GameScreenKind.ProduceScheduleEvent, null),
         ScreenIds.ScheduleIntervalScreen =>
@@ -261,6 +278,8 @@ public static class ScreenCatalog
             (GameScreenKind.TowerTop, GameScreenSection.Tower),
         ScreenIds.TowerWindow =>
             (GameScreenKind.Unknown, GameScreenSection.Tower),
+        ScreenIds.TrailCharacterListScreen =>
+            (GameScreenKind.TrailCharacterList, null),
         ScreenIds.WorkSelectScreen =>
             (GameScreenKind.WorkSelection, null),
         ScreenIds.WorkTopScreen =>

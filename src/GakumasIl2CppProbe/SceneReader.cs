@@ -8,15 +8,25 @@ public static partial class Entrypoint
     private const int ContestMode = 1;
     private const int SeminarMode = 2;
     private const int TowerMode = 3;
+    private const int RefineMode = 7;
 
     private sealed record SceneFields(
         IntPtr Presenter, IntPtr PhotographyPresenter, IntPtr ScreenLayerManager, IntPtr LoadingManager,
         IntPtr LocalizedTextLookup, MasterGetters Masters,
         IntPtr GashaInfoType, IntPtr ContestSlotType, IntPtr UserMemoryType,
         IntPtr ContestManagerType, IntPtr ProduceInfoType, IntPtr UserCardInfoType,
-        IntPtr ProduceAuditionNameLookup, IntPtr ProduceAuditionHeaderLookup);
+        IntPtr ProduceAuditionNameLookup, IntPtr ProduceAuditionHeaderLookup, IntPtr UserDataManager);
 
     private sealed record LoadingSample(bool IsActive, string? View, bool? IsHiding);
+
+    private readonly record struct ExamParameter(IntPtr Instance, bool? IsReplay);
+
+    private static ExamParameter? ReadExamParameter(IntPtr presenter)
+    {
+        var parameter = ReadObjectGetter(presenter, "get_Parameter");
+        return ReadObjectTypeName(parameter) == "Campus.InGame.Exam.ExamParameterModel"
+            ? new(parameter, ReadScalarGetter(parameter, "get_IsReplay") as bool?) : null;
+    }
 
     private static LoadingSample? ReadLoadingState(SceneFields fields)
     {
@@ -69,13 +79,15 @@ public static partial class Entrypoint
         {
             ScreenIds.PhotographyScene => ReadPhotographyWindow(presenter),
             ScreenIds.OutGameScene => ReadWindowPath(presenter),
-            _ when inGameMode is ProduceMode or ContestMode or SeminarMode or TowerMode => ReadWindowPath(presenter),
+            _ when inGameMode is ProduceMode or ContestMode or SeminarMode or TowerMode or RefineMode => ReadWindowPath(presenter),
             _ => null,
         };
         if (window is not { } path)
             return ("ready", name, null, null, inGameMode, null, false);
 
-        var examReplay = path.Presenter == ScreenIds.ExamScreen ? ReadExamReplay(path.Current, fields) : null;
+        path = path with { Exam = path.Presenter == ScreenIds.ExamScreen ? ReadExamParameter(path.Current) : null };
+        window = path;
+        var examReplay = path.Presenter == ScreenIds.ExamScreen ? ReadExamReplay(path.Current, path.Exam, fields) : null;
         var photography = name == ScreenIds.PhotographyScene ? ReadPhotographyLayout(presenter) : null;
         var screen = ReadWindowScreen(path, fields, photography, examReplay, inGameMode);
         return ("ready", name, screen, null, inGameMode, window, examReplay is not null);

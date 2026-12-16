@@ -3,6 +3,7 @@ namespace GakumasGameState;
 public sealed record GameState(string? ScenePresenter, GameScreen? Screen, ProduceProgress? Progress, LivePlayback? Live = null)
 {
     public InGameMode? InGameMode { get; init; }
+    public TopsProgress? TopsProgress { get; init; }
     public GameMenuSection? MenuSection => GameMenu.GetSection(this);
     public ProduceAuditionClear? ClearedProduceAudition
     {
@@ -30,6 +31,7 @@ public sealed record GameState(string? ScenePresenter, GameScreen? Screen, Produ
         ScreenIds.ProduceScene when InGameMode == GakumasGameState.InGameMode.Contest => GameSceneKind.Contest,
         ScreenIds.ProduceScene when InGameMode == GakumasGameState.InGameMode.Seminar => GameSceneKind.Seminar,
         ScreenIds.ProduceScene when InGameMode == GakumasGameState.InGameMode.Tower => GameSceneKind.Tower,
+        ScreenIds.ProduceScene when InGameMode == GakumasGameState.InGameMode.Refine => GameSceneKind.Tops,
         ScreenIds.LiveScene => GameSceneKind.Live,
         ScreenIds.PhotographyScene => GameSceneKind.Photography,
         _ => GameSceneKind.Unknown,
@@ -49,6 +51,8 @@ public sealed record GameScreen(
     public string? NavigationCharacterName { get; init; }
     public string? PreviousPresenter { get; init; }
     public string? Title { get; init; }
+    public string? TopsTitle { get; init; }
+    public string? TopsPageTitle { get; init; }
     public ScreenOverlay? Overlay { get; init; }
     public string? ForegroundTitle => Overlay is { } overlay ? overlay.Title : Title;
     public bool IsGashaTabChild { get; init; }
@@ -111,6 +115,13 @@ public enum GameSceneKind
     Photography,
     Tower,
     Seminar,
+    Tops,
+}
+
+public sealed record TopsProgress(string? RefineId, string? Title, string? CharacterId,
+    string? CharacterName, int? SectionNumber, string? SectionLabel)
+{
+    public string? SectionTypeName { get; init; }
 }
 
 public enum InGameMode
@@ -123,75 +134,6 @@ public enum InGameMode
     Tour = 5,
     Competition = 6,
     Refine = 7,
-}
-
-public enum GameScreenKind
-{
-    Unknown,
-    Home,
-    Idol,
-    StoryList,
-    StoryPlayback,
-    EventStory,
-    Contest,
-    Gasha,
-    LiveSongSelection,
-    IdolCardDetail,
-    SupportCardList,
-    SupportCardDetail,
-    ContestUnitEdit,
-    ContestMatchHistory,
-    ContestSlotEdit,
-    ContestMatchConfirm,
-    ContestPreparation,
-    ContestStageResult,
-    ContestMatchResult,
-    ContestHistoryResult,
-    ProduceSetup,
-    ProduceScenarioSelection,
-    ProduceIdolSelection,
-    ProduceSupportCardSelection,
-    ProduceSupportCardList,
-    ProduceMemorySelection,
-    ProduceActionSelection,
-    ProduceBusiness,
-    ProduceSelfLesson,
-    ProduceOpenLesson,
-    ProduceAuditionSelection,
-    ProduceCustomize,
-    Exam,
-    AuditionResult,
-    PhotographySettings,
-    PhotographyCapture,
-    MusicPlayer,
-    LiveReady,
-    ProducerRankingCharacterDetail,
-    ExamReplay,
-    ProducerRankingCharacterList,
-    TowerTop,
-    TowerStage,
-    TowerStageRankingTop,
-    TowerBattleConfirm,
-    TowerExam,
-    TowerResult,
-    AchievementTop,
-    AchievementIdolSelection,
-    AchievementIdolDetail,
-    IdolDearnessMap,
-    IdolDearnessTop,
-    WorkTop,
-    WorkSelection,
-    ProduceInterval,
-    HifAuditionResult,
-    ProduceAuditionStart,
-    ProduceEvaluation,
-    ProduceResult,
-    ProduceScheduleEvent,
-    MediaTop,
-    MediaMovieList,
-    MediaComicList,
-    MediaFourPanelComicList,
-    MediaMoviePlayback,
 }
 
 public sealed record MediaTopDetails(
@@ -450,6 +392,7 @@ public sealed record ProduceProgress(
     public IdolCardDetails? IdolCard { get; init; }
     public ProduceScenario? Scenario { get; init; }
     public ProduceWeek? Week { get; init; }
+    public int? AuditionRound { get; init; }
     public string? AuditionName { get; init; }
     public string? PreviousAuditionName { get; init; }
     public ProduceUpcomingAudition? NextAudition { get; init; }
@@ -489,12 +432,16 @@ public sealed record ProduceAuditionClear(ProduceAuditionKind Kind, string? Name
 
 public sealed record ExamReplayDetails(
     string? ProduceId, ProduceScenario? Scenario, string? CharacterId, string? CharacterName,
-    int? StepType, int? Round, string? RoundName, ExamReplayOrigin? Origin);
+    int? StepType, int? Round, string? RoundName, ExamReplayOrigin? Origin)
+{
+    public string? TopsTitle { get; init; }
+}
 
 public enum ExamReplayOrigin
 {
     ProducerRanking = 1,
     ProduceScenarioRanking = 2,
+    TopsRanking = 3,
 }
 
 public enum ProduceCountdownUnit

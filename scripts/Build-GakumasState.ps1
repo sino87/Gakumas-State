@@ -5,8 +5,7 @@ param(
     [string]$DependencyDirectory,
     [string]$OutputDirectory = (Join-Path $PSScriptRoot '..\dist'),
     [string]$OfflinePackages,
-    [ValidatePattern('^[0-9a-f]{40}$')][string]$StateCommit,
-    [switch]$IncludeUiDiagnostics
+    [ValidatePattern('^[0-9a-f]{40}$')][string]$StateCommit
 )
 
 $ErrorActionPreference = 'Stop'
@@ -46,7 +45,7 @@ try {
                 "-p:Version=$Version", '-p:IncludeSourceRevisionInInformationalVersion=false', '-p:DebugType=None', '-o', $destination)
         }
     }
-    Copy-ReaderRuntime $payload $stage $DependencyDirectory ([bool]$IncludeUiDiagnostics)
+    Copy-ReaderRuntime $payload $stage $DependencyDirectory
     & (Join-Path $PSScriptRoot 'Test-CoreClr.ps1') -RuntimeDirectory (Join-Path $payload 'loader\dotnet') | Out-Host
     Add-PackageLicenses $package $root 'state'
     Write-ReleaseManifest $package 'state' $Version $StateCommit

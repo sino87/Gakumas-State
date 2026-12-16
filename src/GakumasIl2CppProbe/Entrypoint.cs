@@ -45,6 +45,11 @@ public static partial class Entrypoint
         NativeLibrary.SetDllImportResolver(typeof(Entrypoint).Assembly,
             (name, _, _) => name == GameAssembly ? module : IntPtr.Zero);
 
+        ConfigureRuntimeShutdown(module);
+        using var access = readerLifetime.Enter();
+        if (access is null)
+            return new { probe = "runtime_stopping" };
+
         var domain = il2cpp_domain_get();
         if (domain == IntPtr.Zero)
             return new { probe = "domain_not_ready" };
@@ -64,7 +69,8 @@ public static partial class Entrypoint
             FindMasterGetter(gameImage, "get_ProduceMaster"),
             FindMasterGetter(gameImage, "get_ProduceGroupMaster"),
             FindMasterGetter(gameImage, "get_TowerMaster"),
-            FindMasterGetter(gameImage, "get_ProduceExamBattleNpcMobMaster"));
+            FindMasterGetter(gameImage, "get_ProduceExamBattleNpcMobMaster"),
+            FindMasterGetter(gameImage, "get_ProduceHighScoreMaster"));
         var sceneField = FindStaticField(gameImage, "Campus.Common", "AndroidBackKey", "<ScenePresenter>k__BackingField");
         var photographySceneField = FindStaticField(gameImage, "Campus.Photography", "PhotographyScenePresenter", "_instance");
         var screenLayerManager = FindStaticField(gameImage, "Campus.Common", "ScreenLayerManager", "_instance");
@@ -80,11 +86,12 @@ public static partial class Entrypoint
         var produceAuditionHeaderLookup = FindProduceAuditionNameLookup(gameImage, "GetHeaderAuditionStepText", 3);
         var scene = new SceneFields(sceneField, photographySceneField, screenLayerManager, loadingManager,
             localizedTextLookup, masterGetters, gashaInfoType, contestSlotType, userMemoryType, contestManagerType, produceInfoType, userCardInfoType,
-            produceAuditionNameLookup, produceAuditionHeaderLookup);
+            produceAuditionNameLookup, produceAuditionHeaderLookup,
+            FindStaticField(gameImage, CampusNamespace, ManagerName, "_instance"));
         var progress = FindProgressFields(gameImage);
         runtimeFields = new RuntimeFields(domain, scene, progress);
         ConfigureTransitionCallbacks(gameImage, module, scene);
-        ConfigureUiDump(domain, module, scene);
+        ConfigureDiagnostics(domain, module, scene);
 
         return new
         {

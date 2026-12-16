@@ -10,7 +10,6 @@ internal interface IUiDumpTree
     int GetChildCount(nint transform);
     nint GetChild(nint transform, int index);
 }
-
 internal sealed class UiDumpTraversal
 {
     internal const int MaxNodes = 6000;
@@ -91,29 +90,5 @@ internal sealed class UiDumpTraversal
                 Walk(tree.GetChild(transform, child), node.Id, child, node.Path, depth + 1);
             }
         }
-    }
-}
-
-internal sealed class UiDumpWork(UiDumpRequest request)
-{
-    private int phase;
-    private int cancelled;
-    internal UiDumpRequest Request { get; } = request;
-    internal UiDumpResult? Result;
-    internal bool IsCancelled => Volatile.Read(ref cancelled) != 0 || DateTimeOffset.UtcNow >= Request.ExpiresAt;
-    internal bool IsDone => Volatile.Read(ref phase) == 2;
-
-    internal bool TryStart() => !IsCancelled && Interlocked.CompareExchange(ref phase, 1, 0) == 0;
-
-    internal void Cancel()
-    {
-        Volatile.Write(ref cancelled, 1);
-        Interlocked.CompareExchange(ref phase, 2, 0);
-    }
-
-    internal void Complete(UiDumpResult result)
-    {
-        Result = result;
-        Volatile.Write(ref phase, 2);
     }
 }

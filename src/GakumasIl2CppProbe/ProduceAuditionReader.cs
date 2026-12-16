@@ -32,14 +32,14 @@ public static partial class Entrypoint
 
     private static string? ReadProduceAuditionName(WindowPath? window, IntPtr produce, int? scenarioKind, int? stepType, SceneFields fields)
     {
-        if (window is not { Presenter: var presenter, Current: var current })
+        if (window is not { Presenter: var presenter, Current: var current, Exam: var exam })
             return null;
 
         var step = presenter switch
         {
             ScreenIds.ProduceAuditionSelectScreen => ReadScalarField(ReadObjectField(current, "_model"), "<CurrentAuditionStepType>k__BackingField") as int?,
             ScreenIds.AuditionBattleStartScreen => stepType,
-            ScreenIds.ExamScreen => ReadProduceExamStep(ReadObjectGetter(current, "get_Parameter")) ?? stepType,
+            ScreenIds.ExamScreen => ReadProduceExamStep(exam) ?? stepType,
             ScreenIds.AuditionBattleResultScreen => ReadScalarField(ReadObjectField(current, "_model"), "<StepType>k__BackingField") as int?,
             ScreenIds.AuditionBattleResultHifScreen => ReadScalarField(ReadObjectField(current, "_view"), "_stepType") as int?,
             _ => null,
@@ -60,9 +60,16 @@ public static partial class Entrypoint
         return ReadProduceAuditionStepName(produce, scenarioKind, step.Value, fields, preferHeaderName: false);
     }
 
-    private static int? ReadProduceExamStep(IntPtr parameter)
+    private static int? ReadProduceAuditionRound(IntPtr produce, int? scenarioKind, int? step)
     {
-        if (ReadObjectTypeName(parameter) != "Campus.InGame.Exam.ExamParameterModel")
+        if (scenarioKind != HatsuboshiIdolFestival || ReadScalarField(produce, "produceSplitType_") is not ProduceSplitFinal)
+            return null;
+        return step switch { AuditionMid1 => 1, AuditionFinal => 2, _ => null };
+    }
+
+    private static int? ReadProduceExamStep(ExamParameter? exam)
+    {
+        if (exam is not { Instance: var parameter })
             return null;
 
         var getter = il2cpp_class_get_method_from_name(il2cpp_object_get_class(parameter), "get_StepType", 0);

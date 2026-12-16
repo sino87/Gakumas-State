@@ -26,6 +26,18 @@ internal sealed class ReaderLifetime
         lock (gate) { }
     }
 
+    internal IDisposable? TryEnter()
+    {
+        if (!Monitor.TryEnter(gate))
+            return null;
+        if (IsStopping)
+        {
+            Monitor.Exit(gate);
+            return null;
+        }
+        return new ReadScope(gate);
+    }
+
     private sealed class ReadScope(object gate) : IDisposable
     {
         public void Dispose() => Monitor.Exit(gate);

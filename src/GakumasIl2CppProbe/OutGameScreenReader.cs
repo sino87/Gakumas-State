@@ -10,7 +10,10 @@ public static partial class Entrypoint
 
     private readonly record struct NavigationNode(IntPtr Instance, string Presenter);
     private readonly record struct WindowPath(IntPtr Current, IntPtr Previous, string? Presenter, List<string> Path, string? ChildrenType,
-        bool IsGashaTabChild = false, List<NavigationNode>? NavigationStack = null);
+        bool IsGashaTabChild = false, List<NavigationNode>? NavigationStack = null)
+    {
+        public ExamParameter? Exam { get; init; }
+    }
 
     private static WindowPath ReadWindowPath(IntPtr scene, bool includeNavigationStack = true)
     {
@@ -62,23 +65,21 @@ public static partial class Entrypoint
         object? gasha = null;
         object? idolCard = null;
         object? supportCard = null;
-        var title = ReadOverlayTitle(ReadObjectField(ReadObjectField(current, "_view"), "_overlayTitleView")) ?? (presenter switch
+        var (eventTitle, title) = ReadEventPageTitles(window, activeNavigation, fields);
+        title ??= presenter switch
         {
-            ScreenIds.PanelMissionScreen => ReadPanelMissionTitle(current),
-            ScreenIds.TrailEventTopScreen => ReadTrailEventTitle(current),
             ScreenIds.InviteCodePublicationScreen =>
                 ReadLocalizedTitle(fields.LocalizedTextLookup, "invite.code_publication.title"),
             ScreenIds.PresentTopScreen =>
                 ReadLocalizedTitle(fields.LocalizedTextLookup, "present.top.title"),
             _ => null,
-        });
+        };
         var overlay = ReadScreenOverlay(fields);
-        var isEventPage = !activeNavigation.IsEmpty && NavigationScope.GetMenuSection(activeNavigation[0].Presenter) == GameMenuSection.Event;
-        var eventTitle = isEventPage ? ReadEventPageTitle(activeNavigation) : ReadEventTitle(current);
+        var (topsTitle, topsPageTitle) = ReadTopsTitles(window, activeNavigation, title);
         if (homePage == GashaPageType)
             gasha = ReadSelectedGasha(pageGroup, fields.GashaInfoType);
         if (presenter == ScreenIds.StoryPlayerScreen)
-            story = ReadStory(current, previous, fields.Masters.Character);
+            story = ReadStory(current, previous, fields, navigationStack);
         var idolStory = presenter switch
         {
             ScreenIds.StoryIdolScreen => ReadIdolStorySelection(current, fields.Masters.Character),
@@ -118,18 +119,55 @@ public static partial class Entrypoint
         var towerChallenge = presenter switch
         {
             ScreenIds.TowerBattleConfirmScreen => ReadTowerPreparation(current, fields),
-            ScreenIds.ExamScreen when inGameMode == TowerMode && examReplay is null => ReadTowerExam(current, fields.Masters),
+            ScreenIds.ExamScreen when inGameMode == TowerMode && examReplay is null => ReadTowerExam(window, fields.Masters),
             _ => null,
         };
         var seminarName = inGameMode == SeminarMode && presenter == ScreenIds.ExamScreen && examReplay is null
             ? ReadSeminarName(current) : null;
-        return new { presenter, title, overlay, homePage, isGashaTabChild, story, idolStory, eventTitle, gasha, idolCard, supportCard, contestSlot, contestLineup,
+        return new { presenter, title, topsTitle, topsPageTitle, overlay, homePage, isGashaTabChild, story, idolStory, eventTitle, gasha, idolCard, supportCard, contestSlot, contestLineup,
             contestResult, produceSetup, producePreparationScenario, auditionResult, musicPlayer, mediaTop, mediaMoviePlayback,
             photography, producerRanking, producerRankingList, examReplay,
             tower, towerStageRanking, towerChallenge, towerResult, seminarName, achievementIdol, idolDearnessMap, path, childrenType,
             navigationStack = navigationStack?.Select(node => node.Presenter).ToArray(), navigationHomePage,
             navigationCharacterId, navigationCharacterName,
             previousPresenter = ReadObjectTypeName(previous) };
+    }
+
+    private static (string? Title, string? PageTitle) ReadTopsTitles(
+        WindowPath window, ReadOnlySpan<NavigationNode> navigation, string? title)
+    {
+        if (window.Presenter == ScreenIds.StoryPlayerScreen && window.NavigationStack is { } stack &&
+            !navigation.IsEmpty && navigation[0].Presenter == ScreenIds.StoryWindow)
+        {
+            var end = stack.Count - navigation.Length;
+            var start = NavigationScope.FindStart(stack, static node => node.Presenter, end);
+            navigation = CollectionsMarshal.AsSpan(stack)[start..end];
+        }
+        if (navigation.IsEmpty || navigation[0].Presenter != ScreenIds.RefinePrepareWindow)
+            return default;
+        string? pageTitle = null;
+        var pageResolved = false;
+        for (var index = navigation.Length - 1; index >= 0; index--)
+        {
+            var node = navigation[index];
+            var kind = TopsScreenCatalog.GetKind(node.Presenter);
+            if (kind == GameScreenKind.TopsTop)
+                return (ReadNavigationHeading(node, window.Current, title), pageTitle);
+            if (pageResolved || kind is null or GameScreenKind.Unknown)
+                continue;
+            pageTitle = TopsScreenCatalog.HasPageTitle(kind.Value) ? ReadNavigationHeading(node, window.Current, title) : null;
+            pageResolved = true;
+        }
+        return (null, pageTitle);
+    }
+
+    private static string? ReadNavigationHeading(NavigationNode node, IntPtr current, string? title)
+    {
+        if (node.Instance == current)
+            return title;
+        var titleView = ReadObjectField(ReadObjectField(node.Instance, "_view"), "_overlayTitleView");
+        var text = ReadObjectField(titleView, "_mainText");
+        return ReadCampusText(text);
     }
 
     private static string? ReadSeminarName(IntPtr presenter)
@@ -229,32 +267,17 @@ public static partial class Entrypoint
         return ReadVisibleCampusText(ReadObjectField(titleView, "_mainText"));
     }
 
-    private static string? ReadVisibleCampusText(IntPtr text, bool useTextGetter = false)
+    private static string? ReadVisibleCampusText(IntPtr text, bool useTextGetter = false) =>
+        ReadCampusText(text, useTextGetter, requireActive: true);
+
+    private static string? ReadCampusText(IntPtr text, bool useTextGetter = false, bool requireActive = false)
     {
         if (ReadObjectTypeName(text) != "Campus.Common.CampusText" ||
-            ReadScalarGetter(text, "get_isActiveAndEnabled") is not true)
+            (requireActive && ReadScalarGetter(text, "get_isActiveAndEnabled") is not true))
             return null;
 
         var value = useTextGetter ? ReadScalarGetter(text, "get_text") : ReadScalarField(text, "m_text");
         return value is string displayed && !string.IsNullOrWhiteSpace(displayed) ? displayed : null;
-    }
-
-    private static string? ReadPanelMissionTitle(IntPtr presenter)
-    {
-        var model = ReadObjectField(presenter, "_model");
-        if (ReadObjectTypeName(model) != "Campus.OutGame.PanelMissionScreenModel")
-            return null;
-
-        var group = ReadObjectField(model, "<MissionPanelSheetGroup>k__BackingField");
-        return ReadObjectTypeName(group) == "Campus.Common.Proto.Client.Master.MissionPanelSheetGroup" &&
-            ReadScalarField(group, "name_") is string name && !string.IsNullOrWhiteSpace(name) ? name : null;
-    }
-
-    private static string? ReadTrailEventTitle(IntPtr presenter)
-    {
-        var model = ReadObjectField(presenter, "_model");
-        return ReadObjectTypeName(model) == "Campus.OutGame.TrailEventTopScreenModel" &&
-            ReadScalarField(model, "<Name>k__BackingField") is string name && !string.IsNullOrWhiteSpace(name) ? name : null;
     }
 
     private static IntPtr FindLocalizedTextLookup(IntPtr domain)
@@ -301,7 +324,7 @@ public static partial class Entrypoint
         return new { kind, isWin, score };
     }
 
-    private static object? ReadStory(IntPtr presenter, IntPtr previous, IntPtr characterMasterGetter)
+    private static object? ReadStory(IntPtr presenter, IntPtr previous, SceneFields fields, List<NavigationNode>? navigation)
     {
         if (ReadScalarField(presenter, "_wasEndOrSkip") is true)
             return null;
@@ -314,10 +337,12 @@ public static partial class Entrypoint
         var title = ReadScalarGetter(data, "get_Title") as string;
         var kind = ReadScalarGetter(data, "get_StoryPlayerType") as int?;
         var characterId = ReadScalarField(data, "_characterId") as string;
-        var characterName = ReadCharacterName(characterMasterGetter, characterId);
+        var characterName = ReadCharacterName(fields.Masters.Character, characterId);
         var dearnessLevel = ReadScalarField(data, "_dearnessLevel") as int?;
         var storyId = ReadScalarField(data, "id_") as string;
-        var eventTitle = string.IsNullOrEmpty(storyId) ? null : ReadEventTitle(previous, storyId);
+        var eventTitle = dataType == "Campus.OutGame.Data.CustomStoryData"
+            ? ReadHighScoreEventStoryTitle(data, navigation, fields)
+            : string.IsNullOrEmpty(storyId) ? null : ReadEventTitle(previous, storyId);
         var supportCard = string.IsNullOrEmpty(storyId) ? null : ReadStorySupportCard(previous, storyId);
         var progress = ReadStoryProgress(presenter);
 

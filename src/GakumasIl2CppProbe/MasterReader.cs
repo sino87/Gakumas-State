@@ -7,7 +7,7 @@ public static partial class Entrypoint
 {
     private sealed record MasterGetters(
         IntPtr Character, IntPtr Music, IntPtr IdolCard, IntPtr SupportCard, IntPtr Produce, IntPtr ProduceGroup,
-        IntPtr Tower, IntPtr ProduceExamBattleNpcMob);
+        IntPtr Tower, IntPtr ProduceExamBattleNpcMob, IntPtr ProduceHighScore);
 
     private static readonly Dictionary<string, string> CharacterNames = new(StringComparer.Ordinal);
     private static readonly Dictionary<string, MusicMetadata> MusicById = new(StringComparer.Ordinal);

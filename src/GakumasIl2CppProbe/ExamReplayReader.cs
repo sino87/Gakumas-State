@@ -8,14 +8,14 @@ public static partial class Entrypoint
     private const int AuditionFinal = 18;
     private const int ProducerRankingReplayOrigin = 1;
     private const int ProduceScenarioRankingReplayOrigin = 2;
+    private const int TopsRankingReplayOrigin = 3;
 
-    private static object? ReadExamReplay(IntPtr presenter, SceneFields fields)
+    private static object? ReadExamReplay(IntPtr presenter, ExamParameter? exam, SceneFields fields)
     {
         var context = ReadObjectGetter(presenter, "get_ReplayContext");
         var hasContext = ReadObjectTypeName(context) == "Campus.InGame.Exam.ExamReplayContext";
-        var parameter = ReadObjectGetter(presenter, "get_Parameter");
-        var hasParameter = ReadObjectTypeName(parameter) == "Campus.InGame.Exam.ExamParameterModel";
-        var isReplayParameter = hasParameter && ReadScalarField(parameter, "<IsReplay>k__BackingField") is true;
+        var parameter = exam?.Instance ?? IntPtr.Zero;
+        var isReplayParameter = exam?.IsReplay is true;
         if (!hasContext && !isReplayParameter)
             return null;
 
@@ -23,7 +23,7 @@ public static partial class Entrypoint
             context = IntPtr.Zero;
 
         var produceId = ReadScalarField(context, "<ProduceId>k__BackingField") as string;
-        var parameterProduceId = hasParameter ? ReadScalarField(parameter, "<ProduceId>k__BackingField") as string : null;
+        var parameterProduceId = ReadScalarField(parameter, "<ProduceId>k__BackingField") as string;
         var matchesReplay = !string.IsNullOrWhiteSpace(produceId) && produceId == parameterProduceId;
         var conflictsWithReplay = !string.IsNullOrWhiteSpace(produceId) && !string.IsNullOrWhiteSpace(parameterProduceId) && !matchesReplay;
         if (conflictsWithReplay || (!matchesReplay && !isReplayParameter))
@@ -50,18 +50,17 @@ public static partial class Entrypoint
             round,
             roundName,
             origin,
+            topsTitle = origin == TopsRankingReplayOrigin ? ReadLocalizedTitle(fields.LocalizedTextLookup, "refine.prepare.top.title") : null,
         };
     }
 
     private static (int? Round, string? Name) ReadExamRound(IntPtr produce, int? scenarioKind, int? step, IntPtr localizedTextLookup)
     {
-        if (scenarioKind != HatsuboshiIdolFestival || ReadScalarField(produce, "produceSplitType_") is not ProduceSplitFinal)
-            return default;
-
-        return step switch
+        var round = ReadProduceAuditionRound(produce, scenarioKind, step);
+        return round switch
         {
-            AuditionMid1 => (1, ReadLocalizedTitle(localizedTextLookup, "produce.hif.audition.final.audition_mid1.title")),
-            AuditionFinal => (2, ReadLocalizedTitle(localizedTextLookup, "produce.hif.audition.final.audition_final.title")),
+            1 => (round, ReadLocalizedTitle(localizedTextLookup, "produce.hif.audition.final.audition_mid1.title")),
+            2 => (round, ReadLocalizedTitle(localizedTextLookup, "produce.hif.audition.final.audition_final.title")),
             _ => default,
         };
     }
@@ -108,6 +107,7 @@ public static partial class Entrypoint
         "Campus.OutGame.ProduceRankingTopTransitionParam" or
         "Campus.OutGame.ProduceRankingListTransitionParam" or
         "Campus.OutGame.ProduceRankingTransitionData" => ProduceScenarioRankingReplayOrigin,
+        "Campus.OutGame.RefineRankingScreenTransitionParam" => TopsRankingReplayOrigin,
         _ => null,
     };
 }
