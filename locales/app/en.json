@@ -11,7 +11,7 @@
     "setup.uninstall": "Uninstall",
     "setup.confirmUninstall": "Uninstall Gakumas State?",
     "setup.uninstalled": "Uninstalled.",
-    "setup.selectGame": "Change game directory",
+    "setup.selectGame": "Select game directory",
     "setup.enterGame": "Game installation directory",
     "setup.installedVersion": "Installed  {caption}",
     "ui.cancel": "Cancel",

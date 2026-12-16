@@ -11,7 +11,7 @@
     "setup.uninstall": "卸载",
     "setup.confirmUninstall": "卸载 Gakumas State？",
     "setup.uninstalled": "已卸载。",
-    "setup.selectGame": "更改游戏安装目录",
+    "setup.selectGame": "指定游戏安装目录",
     "setup.enterGame": "游戏安装目录",
     "setup.installedVersion": "已安装  {caption}",
     "ui.cancel": "取消",
